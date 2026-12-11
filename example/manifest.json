@@ -1,31 +1,15 @@
 {
   "$schema": "../schema/manifest.schema.json",
   "name": "citation-researcher",
-  "title": "Citation researcher",
-  "icon": "search",
   "description": "Answer a question with citation-backed findings.",
   "version": "1.0.0",
   "author": "agentz",
   "license": "MIT",
-  "goals": [
-    "Return findings a person can verify from the citations.",
-    "Hand a claim to a child agent when it needs a second source."
-  ],
+  "goals": ["Return findings a person can verify from the citations."],
   "model": {
-    "id": "gpt-4o-mini",
-    "fallback": ["gpt-4o"],
-    "requires": ["json", "tools", "images"],
-    "reasoning": 40,
-    "providerTools": ["web_search"]
+    "id": "gpt-4o-mini"
   },
   "prompt": "Research the question. Use tools. Return only the output schema.",
-  "input": {
-    "type": "object",
-    "required": ["question"],
-    "properties": {
-      "question": { "type": "string" }
-    }
-  },
   "output": {
     "type": "object",
     "required": ["answer", "citations"],
@@ -37,202 +21,13 @@
       }
     }
   },
-  "bounds": {
-    "maxSteps": 8,
-    "stopTool": "wikipedia-research"
-  },
-  "context": {
-    "history": false,
-    "pastTools": false
-  },
-  "calling": {
-    "toolChoice": "auto",
-    "parallelToolCalls": true
-  },
-  "grants": {
-    "code": false,
-    "files": true
-  },
   "tools": {
-    "search": {
-      "description": "Search the web for information",
-      "usage": "./tools/search/README.md",
-      "progress": "query"
-    },
-    "web": {
-      "description": "Search the web for information",
-      "package": {
-        "ecosystem": "npm",
-        "name": "@agentz/search",
-        "version": "1.2.0"
-      },
-      "progress": "query"
-    },
-    "doi": {
-      "description": "Resolve a DOI to a citation.",
-      "package": {
-        "ecosystem": "pypi",
-        "name": "habanero",
-        "version": "2.9.2"
-      },
-      "progress": "doi"
-    },
-    "bibliography": {
-      "description": "Parse a bibliography file.",
-      "package": {
-        "ecosystem": "cargo",
-        "name": "biblib",
-        "version": "0.10.0"
-      },
-      "progress": "source"
-    },
-    "text-format": {
-      "description": "Format text with a C++ library.",
-      "package": {
-        "ecosystem": "conan",
-        "name": "fmt",
-        "version": "11.1.4"
-      },
-      "progress": "text"
-    },
     "wikipedia-research": {
       "type": "skill",
       "description": "Citation-backed Wikipedia extraction.",
       "source": "joshuaroll/wikipedia-research-skill",
       "skill": "wikipedia-research",
-      "ref": "v1.0.0",
-      "progress": "topic"
-    },
-    "files": {
-      "type": "mcp",
-      "description": "Read files in the workspace.",
-      "protocol": "stdio",
-      "package": {
-        "ecosystem": "npm",
-        "name": "@modelcontextprotocol/server-filesystem",
-        "version": "2.4.3"
-      },
-      "args": ["."],
-      "progress": "path",
-      "auth": {
-        "scheme": "env",
-        "description": "The host passes credentials in the server environment."
-      }
-    },
-    "docs": {
-      "type": "mcp",
-      "description": "Search indexed company documents.",
-      "protocol": "streamable-http",
-      "url": "https://mcp.example.com/docs",
-      "progress": "query",
-      "auth": {
-        "scheme": "oauth",
-        "description": "OAuth 2.1 access token for this server. The host obtains it."
-      }
+      "ref": "v1.0.0"
     }
-  },
-  "agents": {
-    "citation-checker": {
-      "description": "Check that each citation supports the answer.",
-      "source": "agentz/citation-checker",
-      "ref": "v1.0.0",
-      "maxInstances": 1,
-      "blocking": true,
-      "inputProperty": "answer",
-      "includeText": true,
-      "includeToolCalls": false,
-      "includeErrors": true,
-      "immediate": false,
-      "hidden": false,
-      "passConfig": ["WIKI_LANG"],
-      "awaitsHuman": false
-    },
-    "source-finder": {
-      "description": "Find additional sources for a claim.",
-      "source": "agentz/source-finder",
-      "ref": "v1.2.0",
-      "maxInstances": 3,
-      "blocking": false,
-      "inputProperty": "claim",
-      "includeText": true,
-      "includeToolCalls": true,
-      "includeErrors": false,
-      "immediate": true,
-      "hidden": false,
-      "optional": "EXTRA_SOURCES",
-      "passConfig": ["WIKI_LANG"],
-      "awaitsHuman": false
-    },
-    "approval": {
-      "description": "Ask a person to accept the answer before it is returned.",
-      "source": "agentz/approval",
-      "ref": "v1.0.0",
-      "maxInstances": 1,
-      "blocking": true,
-      "inputProperty": "answer",
-      "includeText": true,
-      "includeToolCalls": false,
-      "includeErrors": true,
-      "immediate": false,
-      "hidden": true,
-      "optional": "REQUIRE_APPROVAL",
-      "awaitsHuman": true
-    }
-  },
-  "hooks": [
-    {
-      "id": "compact",
-      "package": "@agentz/hooks",
-      "version": "1.0.0",
-      "on": "before_model"
-    },
-    {
-      "id": "redact-secrets",
-      "package": "@agentz/hooks",
-      "version": "1.0.0",
-      "on": "before_tool"
-    },
-    {
-      "id": "log-tool",
-      "package": "@agentz/hooks",
-      "version": "1.0.0",
-      "on": "after_tool"
-    },
-    {
-      "id": "check-output",
-      "package": "@agentz/hooks",
-      "version": "1.0.0",
-      "on": "before_return"
-    }
-  ],
-  "config": [
-    {
-      "name": "WIKI_LANG",
-      "type": "text",
-      "required": false,
-      "description": "Wikipedia language code.",
-      "scoped": false
-    },
-    {
-      "name": "DOCS_TOKEN",
-      "type": "secret",
-      "required": true,
-      "description": "Credential the host passes to the docs server.",
-      "scoped": true
-    },
-    {
-      "name": "EXTRA_SOURCES",
-      "type": "text",
-      "required": false,
-      "description": "When set, the parent may spawn the source finder.",
-      "scoped": false
-    },
-    {
-      "name": "REQUIRE_APPROVAL",
-      "type": "text",
-      "required": false,
-      "description": "When set, the parent may spawn the approval child.",
-      "scoped": true
-    }
-  ]
+  }
 }

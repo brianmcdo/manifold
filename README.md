@@ -6,7 +6,7 @@ Small enough to reason about as a whole. Isolated from the caller’s surroundin
 
 ## manifest.json
 
-One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is one agent with every field filled: each tool kind, child agents, hooks, and config.
+One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is a small agent. [example/manifest.full.json](example/manifest.full.json) fills every field: each tool kind, child agents, hooks, and config.
 
 The field set is adapted from the [Standard Agent Spec](https://standardagentspec.org/). Providers, threads, credentials, storage, and sandboxes stay with the host.
 
