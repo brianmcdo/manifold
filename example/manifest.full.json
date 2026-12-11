@@ -18,6 +18,13 @@
     "reasoning": 40,
     "providerTools": ["web_search"]
   },
+  "runtime": {
+    "source": {
+      "forge": "github",
+      "repo": "manifold/runtime",
+      "ref": "v1.0.0"
+    }
+  },
   "prompt": "Research the question. Use tools. Return only the output schema.",
   "input": {
     "type": "object",

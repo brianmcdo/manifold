@@ -6,7 +6,7 @@ Small enough to reason about as a whole. Isolated from the caller’s surroundin
 
 ## manifest.json
 
-One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is a small agent. [example/manifest.full.json](example/manifest.full.json) fills every field: each tool kind, child agents, hooks, and config.
+One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the runtime or harness it runs on, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is a small agent. [example/manifest.full.json](example/manifest.full.json) fills every field: the runtime pin, each tool kind, child agents, hooks, and config.
 
 Providers, threads, credentials, storage, and sandboxes stay with the host.
 
@@ -33,6 +33,40 @@ Providers, threads, credentials, storage, and sandboxes stay with the host.
 | `requires` | array of `"json"`, `"tools"`, `"images"` | Capabilities the host must provide. `json` means the model must be able to return the output schema. |
 | `reasoning` | integer, 0 to 100 | How much reasoning to request. The host maps the number onto that model's own setting. Omit it to use the model's default. |
 | `providerTools` | array of strings | Tools built into the provider, such as `web_search`. |
+
+### Runtime
+
+`runtime` pins the runtime or harness the author validated. Harness is the same pin: the program that runs this agent. Omit `runtime` and the host chooses the harness. The host obtains the pin from `source`. Providers, threads, credentials, storage, and sandboxes stay with the host.
+
+`source` is a git pin or a package pin, the same shape as a skill or child agent.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `source` | object | Git pin or package pin. The host fetches this runtime or harness. |
+
+A git pin names the forge, the repository, and the ref:
+
+```json
+{
+  "source": {
+    "forge": "github",
+    "repo": "manifold/runtime",
+    "ref": "v1.0.0"
+  }
+}
+```
+
+A package pin uses `ecosystem`, `name`, and `version`:
+
+```json
+{
+  "source": {
+    "ecosystem": "npm",
+    "name": "@manifold/runtime",
+    "version": "1.0.0"
+  }
+}
+```
 
 ### Prompt and goals
 
