@@ -1,6 +1,6 @@
 ## Learned User Preferences
 
-- Distill one isolated agent into a JSON manifest. Adapt Standard Agent Spec ideas by simplifying them, and leave providers, threads, credentials, storage, and sandboxes with the host.
+- Distill one isolated agent into a JSON manifest, and leave providers, threads, credentials, storage, and sandboxes with the host.
 - Name MCP protocol, auth, and config as expectations the host must supply. The manifest holds no tokens or secrets.
 - Use `agents` for subagents: child manifests the parent hands work to. A tool or skill is a capability the model calls.
 - Keep `example/manifest.json` short enough to read at a glance. Keep `example/manifest.full.json` filled with every field and each tool kind, including subagents, hooks, and config.
