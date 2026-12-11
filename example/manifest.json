@@ -1,0 +1,49 @@
+{
+  "name": "Agentz",
+  "description": "Agentz is a platform for creating and managing AI agents.",
+  "version": "1.0.0",
+  "author": "Agentz",
+  "license": "MIT",
+  "model": "gpt-4o-mini",
+  "goals": [
+    "Create a platform for creating and managing AI agents.",
+    "Create a platform for creating and managing AI agents."
+  ],
+  "tools": {
+    "search": {
+      "description": "Search the web for information",
+      "usage": "./tools/search/README.md"
+    },
+    "wikipedia-research": {
+      "type": "skill",
+      "description": "Comprehensive Wikipedia research skill for extracting verifiable, citation-backed information in structured JSON format optimized for AI consumption and verification pipelines.",
+      "source": "joshuaroll/wikipedia-research-skill",
+      "skill": "wikipedia-research",
+      "ref": "v1.0.0"
+    },
+    "calculator": {
+      "description": "Calculate math problems",
+      "usage": "./tools/calculator/README.md"
+    },
+    "weather": {
+      "description": "Get the weather for a given location",
+      "usage": "./tools/weather/README.md"
+    },
+    "news": {
+      "description": "Get the news for a given location",
+      "usage": "./tools/news/README.md"
+    },
+    "email": {
+      "description": "Send an email",
+      "usage": "./tools/email/README.md"
+    },
+    "calendar": {
+      "description": "Add an event to the calendar",
+      "usage": "./tools/calendar/README.md"
+    },
+    "contacts": {
+      "description": "Add a contact to the contacts",
+      "usage": "./tools/contacts/README.md"
+    }
+  }
+}
