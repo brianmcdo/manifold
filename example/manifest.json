@@ -25,9 +25,12 @@
     "wikipedia-research": {
       "type": "skill",
       "description": "Citation-backed Wikipedia extraction.",
-      "source": "joshuaroll/wikipedia-research-skill",
-      "skill": "wikipedia-research",
-      "ref": "v1.0.0"
+      "source": {
+        "forge": "github",
+        "repo": "joshuaroll/wikipedia-research-skill",
+        "ref": "v1.0.0"
+      },
+      "skill": "wikipedia-research"
     }
   }
 }

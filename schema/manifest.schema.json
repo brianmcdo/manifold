@@ -86,26 +86,43 @@
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
     },
-    "repo": {
+    "hostname": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
-    },
-    "packageName": {
-      "type": "string",
-      "pattern": "^(@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$"
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
     },
     "packageRequirement": {
       "type": "object",
       "additionalProperties": false,
       "required": ["ecosystem", "name", "version"],
       "properties": {
-        "ecosystem": { "enum": ["npm", "pypi", "cargo", "conan"] },
+        "ecosystem": { "enum": ["npm", "pypi", "cargo", "conan", "composer"] },
         "name": {
           "type": "string",
-          "pattern": "^(@[A-Za-z0-9_.-]+/)?[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          "pattern": "^(@?[A-Za-z0-9_.-]+/)?[A-Za-z0-9][A-Za-z0-9_.-]*$"
         },
         "version": { "$ref": "#/$defs/semver" }
       }
+    },
+    "gitSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Repository pin. Omit host for github.com, gitlab.com, or bitbucket.org. The host chooses https or ssh.",
+      "required": ["forge", "repo", "ref"],
+      "properties": {
+        "forge": { "enum": ["github", "gitlab", "bitbucket"] },
+        "host": { "$ref": "#/$defs/hostname" },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$"
+        },
+        "ref": { "type": "string", "minLength": 1 }
+      }
+    },
+    "source": {
+      "oneOf": [
+        { "$ref": "#/$defs/gitSource" },
+        { "$ref": "#/$defs/packageRequirement" }
+      ]
     },
     "jsonSchema": {
       "type": "object",
@@ -218,13 +235,12 @@
     "skill": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "description", "source", "skill", "ref"],
+      "required": ["type", "description", "source", "skill"],
       "properties": {
         "type": { "const": "skill" },
         "description": { "type": "string", "minLength": 1 },
-        "source": { "$ref": "#/$defs/repo" },
+        "source": { "$ref": "#/$defs/source" },
         "skill": { "$ref": "#/$defs/id" },
-        "ref": { "type": "string", "minLength": 1 },
         "progress": { "$ref": "#/$defs/argumentName" }
       }
     },
@@ -315,11 +331,10 @@
     "agent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["description", "source", "ref"],
+      "required": ["description", "source"],
       "properties": {
         "description": { "type": "string", "minLength": 1 },
-        "source": { "$ref": "#/$defs/repo" },
-        "ref": { "type": "string", "minLength": 1 },
+        "source": { "$ref": "#/$defs/source" },
         "maxInstances": { "type": "integer", "minimum": 1 },
         "blocking": { "type": "boolean", "default": false },
         "inputProperty": { "$ref": "#/$defs/argumentName" },
@@ -340,11 +355,10 @@
     "hook": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "package", "version", "on"],
+      "required": ["id", "package", "on"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "package": { "$ref": "#/$defs/packageName" },
-        "version": { "$ref": "#/$defs/semver" },
+        "package": { "$ref": "#/$defs/packageRequirement" },
         "on": {
           "enum": ["before_model", "before_tool", "after_tool", "before_return"]
         }

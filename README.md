@@ -97,7 +97,7 @@ A local tool points at its own notes:
 }
 ```
 
-A package tool pins an installable package. `ecosystem` tells the host which package manager to use: `npm` for Node, `pypi` for Python, `cargo` for Rust, and `conan` for C++.
+A package tool pins an installable package. `ecosystem` tells the host which package manager to use: `npm` for Node, `pypi` for Python, `cargo` for Rust, `conan` for C++, and `composer` for PHP. `composer` installs from Packagist.
 
 ```json
 {
@@ -110,23 +110,49 @@ A package tool pins an installable package. `ecosystem` tells the host which pac
 }
 ```
 
-A skill sets `type` to `"skill"` and pins a skill in another repository:
+A skill sets `type` to `"skill"`. `source` pins the repo or package that contains it. `skill` is the name inside that pin.
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `type` | `"skill"` | Marks this entry as a skill. |
 | `description` | string | What the skill does. |
-| `source` | string | Repository that contains it, as `owner/repo`. |
-| `skill` | string | Skill name inside that repository. |
-| `ref` | string | Version or git ref to pin, such as `v1.0.0`. |
+| `source` | object | A git pin or a package pin. |
+| `skill` | string | Skill name inside that repo or package. |
+
+A git pin names the forge. `github`, `gitlab`, and `bitbucket` mean `github.com`, `gitlab.com`, and `bitbucket.org` when `host` is omitted. Set `host` to a hostname for a private forge. `repo` is at least two path segments, so `group/sub/repo` fits. `ref` is a tag, branch, or commit. The host chooses https or ssh.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `forge` | `"github"`, `"gitlab"`, or `"bitbucket"` | Forge that hosts the repository. |
+| `host` | string | Private forge hostname. Omit for the public site. |
+| `repo` | string | Path of two or more segments. |
+| `ref` | string | Tag, branch, or commit to pin. |
 
 ```json
 {
   "type": "skill",
   "description": "Extract citation-backed information from Wikipedia.",
-  "source": "joshuaroll/wikipedia-research-skill",
-  "skill": "wikipedia-research",
-  "ref": "v1.0.0"
+  "source": {
+    "forge": "github",
+    "repo": "joshuaroll/wikipedia-research-skill",
+    "ref": "v1.0.0"
+  },
+  "skill": "wikipedia-research"
+}
+```
+
+A package pin uses the same `ecosystem`, `name`, and `version` as a package tool.
+
+```json
+{
+  "type": "skill",
+  "description": "Extract citation-backed information from Wikipedia.",
+  "source": {
+    "ecosystem": "npm",
+    "name": "@joshuaroll/wikipedia-research",
+    "version": "1.0.0"
+  },
+  "skill": "wikipedia-research"
 }
 ```
 
@@ -182,8 +208,7 @@ A local server uses `stdio`. The package pin is the dependency. Credentials, whe
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `description` | string | What the parent is told this child does. |
-| `source` | string | Repository that contains the child, as `owner/repo`. |
-| `ref` | string | Version or git ref to pin. |
+| `source` | object | Git pin or package pin. Same fields as a skill `source`. |
 | `maxInstances` | integer | Cap on simultaneous instances. Omit for no cap. |
 | `blocking` | boolean | When `true`, the parent waits for the child's validated output. Default `false`. |
 | `inputProperty` | string | Parent argument that becomes the child's input. |
@@ -210,8 +235,7 @@ A local server uses `stdio`. The package pin is the dependency. Credentials, whe
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `id` | string | Hook id inside the package. |
-| `package` | string | Package name. |
-| `version` | string | Package version to pin. |
+| `package` | object | `ecosystem`, `name`, and `version`. Same ecosystems as a package tool. |
 | `on` | string | One of the four points above. |
 
 ### Config
