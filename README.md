@@ -1,4 +1,4 @@
-# Agentz
+# Manifold
 
 Theorizing the structure of a small, isolated, reusable, portable agent. Input is unstructured. Output is structured.
 
@@ -104,7 +104,7 @@ A package tool pins an installable package. `ecosystem` tells the host which pac
   "description": "Search the web for information",
   "package": {
     "ecosystem": "npm",
-    "name": "@agentz/search",
+    "name": "@manifold/search",
     "version": "1.2.0"
   }
 }

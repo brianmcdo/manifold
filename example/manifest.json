@@ -3,7 +3,7 @@
   "name": "citation-researcher",
   "description": "Answer a question with citation-backed findings.",
   "version": "1.0.0",
-  "author": "agentz",
+  "author": "manifold",
   "license": "MIT",
   "goals": ["Return findings a person can verify from the citations."],
   "model": {

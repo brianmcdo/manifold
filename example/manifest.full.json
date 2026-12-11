@@ -5,7 +5,7 @@
   "icon": "search",
   "description": "Answer a question with citation-backed findings.",
   "version": "1.0.0",
-  "author": "agentz",
+  "author": "manifold",
   "license": "MIT",
   "goals": [
     "Return findings a person can verify from the citations.",
@@ -63,7 +63,7 @@
       "description": "Search the web for information",
       "package": {
         "ecosystem": "npm",
-        "name": "@agentz/search",
+        "name": "@manifold/search",
         "version": "1.2.0"
       },
       "progress": "query"
@@ -99,7 +99,7 @@
       "description": "Format a citation in a house style.",
       "package": {
         "ecosystem": "composer",
-        "name": "agentz/citations",
+        "name": "manifold/citations",
         "version": "1.4.0"
       },
       "progress": "style"
@@ -167,7 +167,7 @@
       "description": "Find additional sources for a claim.",
       "source": {
         "ecosystem": "npm",
-        "name": "@agentz/source-finder",
+        "name": "@manifold/source-finder",
         "version": "1.2.0"
       },
       "maxInstances": 3,
@@ -186,7 +186,7 @@
       "description": "Ask a person to accept the answer before it is returned.",
       "source": {
         "forge": "bitbucket",
-        "repo": "agentz/approval",
+        "repo": "manifold/approval",
         "ref": "v1.0.0"
       },
       "maxInstances": 1,
@@ -206,7 +206,7 @@
       "id": "compact",
       "package": {
         "ecosystem": "npm",
-        "name": "@agentz/hooks",
+        "name": "@manifold/hooks",
         "version": "1.0.0"
       },
       "on": "before_model"
@@ -215,7 +215,7 @@
       "id": "redact-secrets",
       "package": {
         "ecosystem": "npm",
-        "name": "@agentz/hooks",
+        "name": "@manifold/hooks",
         "version": "1.0.0"
       },
       "on": "before_tool"
@@ -224,7 +224,7 @@
       "id": "log-tool",
       "package": {
         "ecosystem": "npm",
-        "name": "@agentz/hooks",
+        "name": "@manifold/hooks",
         "version": "1.0.0"
       },
       "on": "after_tool"
@@ -233,7 +233,7 @@
       "id": "check-output",
       "package": {
         "ecosystem": "npm",
-        "name": "@agentz/hooks",
+        "name": "@manifold/hooks",
         "version": "1.0.0"
       },
       "on": "before_return"
