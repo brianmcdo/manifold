@@ -19,6 +19,8 @@ The field set is adapted from the [Standard Agent Spec](https://standardagentspe
 | `version` | string | Semantic version of this agent, such as `1.0.0`. |
 | `author` | string | Who publishes it. |
 | `license` | string | License identifier, such as `MIT`. |
+| `title` | string | Human label, separate from `name`. |
+| `icon` | string | Catalog icon name or emoji. |
 
 ### Model
 
@@ -29,6 +31,8 @@ The field set is adapted from the [Standard Agent Spec](https://standardagentspe
 | `id` | string | Model identifier, such as `gpt-4o-mini`. |
 | `fallback` | array of strings | Models to try, in order, when `id` fails. Empty or omitted means no fallback. |
 | `requires` | array of `"json"`, `"tools"`, `"images"` | Capabilities the host must provide. `json` means the model must be able to return the output schema. |
+| `reasoning` | integer, 0 to 100 | How much reasoning to request. The host maps the number onto that model's own setting. Omit it to use the model's default. |
+| `providerTools` | array of strings | Tools built into the provider, such as `web_search`. |
 
 ### Prompt and goals
 
@@ -60,9 +64,29 @@ Context is closed unless the manifest opens it. Omitted `context` means both fla
 | `history` | boolean | `false` | Include the caller conversation. |
 | `pastTools` | boolean | `false` | Include earlier tool results. |
 
+### Calling
+
+`calling` tells the host how the model may use tools.
+
+| Field | Shape | Default | Meaning |
+| --- | --- | --- | --- |
+| `toolChoice` | `"auto"`, `"none"`, or `"required"` | `"auto"` | `auto` lets the model decide. `none` forbids tool calls. `required` demands at least one. |
+| `parallelToolCalls` | boolean | provider default | Whether the model may call several tools in one step. |
+
+### Grants
+
+`grants` says which host capabilities this agent may use. The host owns the sandbox and the filesystem.
+
+| Field | Shape | Default | Meaning |
+| --- | --- | --- | --- |
+| `code` | boolean | `false` | The agent may run code in the host sandbox. |
+| `files` | boolean | `false` | The agent may read and write files in the host filesystem. |
+
 ### Tools
 
 `tools` is an object keyed by tool id. Each value is one reference: a local note, a package, a skill, or an MCP server. Implementations live in that note, package, skill, or server.
+
+Any tool may set `progress` to the name of one short argument. The host shows that argument while the rest of the call is still streaming.
 
 A local tool points at its own notes:
 
@@ -154,6 +178,15 @@ A local server uses `stdio`. Credentials, when needed, come from the environment
 | `ref` | string | Version or git ref to pin. |
 | `maxInstances` | integer | Cap on simultaneous instances. Omit for no cap. |
 | `blocking` | boolean | When `true`, the parent waits for the child's validated output. Default `false`. |
+| `inputProperty` | string | Parent argument that becomes the child's input. |
+| `includeText` | boolean | Include the child's text in the result. Default `true`. |
+| `includeToolCalls` | boolean | Include the child's tool calls in the result. Default `true`. |
+| `includeErrors` | boolean | Include the child's errors in the result. Default `true`. |
+| `immediate` | boolean | Spawn the child when the parent starts. Default `false`. |
+| `hidden` | boolean | The host may spawn the child. The model does not see it. Default `false`. |
+| `optional` | string | Config name. The child is available only when that value is set. |
+| `passConfig` | array of strings | Config names copied into the child. A `scoped` value stays on the agent that declared it. |
+| `awaitsHuman` | boolean | The host parks the child until a person answers. Default `false`. |
 
 ### Hooks
 

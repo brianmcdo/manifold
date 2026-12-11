@@ -1,6 +1,8 @@
 {
   "$schema": "../schema/manifest.schema.json",
   "name": "citation-researcher",
+  "title": "Citation researcher",
+  "icon": "search",
   "description": "Answer a question with citation-backed findings.",
   "version": "1.0.0",
   "author": "agentz",
@@ -12,7 +14,9 @@
   "model": {
     "id": "gpt-4o-mini",
     "fallback": ["gpt-4o"],
-    "requires": ["json", "tools", "images"]
+    "requires": ["json", "tools", "images"],
+    "reasoning": 40,
+    "providerTools": ["web_search"]
   },
   "prompt": "Research the question. Use tools. Return only the output schema.",
   "input": {
@@ -41,22 +45,33 @@
     "history": false,
     "pastTools": false
   },
+  "calling": {
+    "toolChoice": "auto",
+    "parallelToolCalls": true
+  },
+  "grants": {
+    "code": false,
+    "files": true
+  },
   "tools": {
     "search": {
       "description": "Search the web for information",
-      "usage": "./tools/search/README.md"
+      "usage": "./tools/search/README.md",
+      "progress": "query"
     },
     "web": {
       "description": "Search the web for information",
       "package": "@agentz/search",
-      "version": "1.2.0"
+      "version": "1.2.0",
+      "progress": "query"
     },
     "wikipedia-research": {
       "type": "skill",
       "description": "Citation-backed Wikipedia extraction.",
       "source": "joshuaroll/wikipedia-research-skill",
       "skill": "wikipedia-research",
-      "ref": "v1.0.0"
+      "ref": "v1.0.0",
+      "progress": "topic"
     },
     "files": {
       "type": "mcp",
@@ -64,6 +79,7 @@
       "protocol": "stdio",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "progress": "path",
       "auth": {
         "scheme": "env",
         "description": "The host passes credentials in the server environment."
@@ -74,6 +90,7 @@
       "description": "Search indexed company documents.",
       "protocol": "streamable-http",
       "url": "https://mcp.example.com/docs",
+      "progress": "query",
       "auth": {
         "scheme": "oauth",
         "description": "OAuth 2.1 access token for this server. The host obtains it."
@@ -86,14 +103,46 @@
       "source": "agentz/citation-checker",
       "ref": "v1.0.0",
       "maxInstances": 1,
-      "blocking": true
+      "blocking": true,
+      "inputProperty": "answer",
+      "includeText": true,
+      "includeToolCalls": false,
+      "includeErrors": true,
+      "immediate": false,
+      "hidden": false,
+      "passConfig": ["WIKI_LANG"],
+      "awaitsHuman": false
     },
     "source-finder": {
       "description": "Find additional sources for a claim.",
       "source": "agentz/source-finder",
       "ref": "v1.2.0",
       "maxInstances": 3,
-      "blocking": false
+      "blocking": false,
+      "inputProperty": "claim",
+      "includeText": true,
+      "includeToolCalls": true,
+      "includeErrors": false,
+      "immediate": true,
+      "hidden": false,
+      "optional": "EXTRA_SOURCES",
+      "passConfig": ["WIKI_LANG"],
+      "awaitsHuman": false
+    },
+    "approval": {
+      "description": "Ask a person to accept the answer before it is returned.",
+      "source": "agentz/approval",
+      "ref": "v1.0.0",
+      "maxInstances": 1,
+      "blocking": true,
+      "inputProperty": "answer",
+      "includeText": true,
+      "includeToolCalls": false,
+      "includeErrors": true,
+      "immediate": false,
+      "hidden": true,
+      "optional": "REQUIRE_APPROVAL",
+      "awaitsHuman": true
     }
   },
   "hooks": [
@@ -135,6 +184,20 @@
       "type": "secret",
       "required": true,
       "description": "Credential the host passes to the docs server.",
+      "scoped": true
+    },
+    {
+      "name": "EXTRA_SOURCES",
+      "type": "text",
+      "required": false,
+      "description": "When set, the parent may spawn the source finder.",
+      "scoped": false
+    },
+    {
+      "name": "REQUIRE_APPROVAL",
+      "type": "text",
+      "required": false,
+      "description": "When set, the parent may spawn the approval child.",
       "scoped": true
     }
   ]

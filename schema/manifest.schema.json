@@ -27,6 +27,8 @@
     "version": { "$ref": "#/$defs/semver" },
     "author": { "type": "string", "minLength": 1 },
     "license": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "icon": { "type": "string", "minLength": 1 },
     "goals": {
       "type": "array",
       "minItems": 1,
@@ -42,6 +44,8 @@
     "output": { "$ref": "#/$defs/jsonSchema" },
     "bounds": { "$ref": "#/$defs/bounds" },
     "context": { "$ref": "#/$defs/context" },
+    "calling": { "$ref": "#/$defs/calling" },
+    "grants": { "$ref": "#/$defs/grants" },
     "tools": {
       "type": "object",
       "default": {},
@@ -69,6 +73,14 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "argumentName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+    },
+    "configName": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$"
     },
     "semver": {
       "type": "string",
@@ -114,7 +126,32 @@
           "type": "array",
           "items": { "enum": ["json", "tools", "images"] },
           "uniqueItems": true
+        },
+        "reasoning": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "providerTools": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
         }
+      }
+    },
+    "calling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "toolChoice": {
+          "enum": ["auto", "none", "required"],
+          "default": "auto"
+        },
+        "parallelToolCalls": { "type": "boolean" }
+      }
+    },
+    "grants": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "boolean", "default": false },
+        "files": { "type": "boolean", "default": false }
       }
     },
     "bounds": {
@@ -151,7 +188,8 @@
         "usage": {
           "type": "string",
           "pattern": "^\\./.+"
-        }
+        },
+        "progress": { "$ref": "#/$defs/argumentName" }
       }
     },
     "packageTool": {
@@ -161,7 +199,8 @@
       "properties": {
         "description": { "type": "string", "minLength": 1 },
         "package": { "$ref": "#/$defs/packageName" },
-        "version": { "$ref": "#/$defs/semver" }
+        "version": { "$ref": "#/$defs/semver" },
+        "progress": { "$ref": "#/$defs/argumentName" }
       }
     },
     "skill": {
@@ -173,7 +212,8 @@
         "description": { "type": "string", "minLength": 1 },
         "source": { "$ref": "#/$defs/repo" },
         "skill": { "$ref": "#/$defs/id" },
-        "ref": { "type": "string", "minLength": 1 }
+        "ref": { "type": "string", "minLength": 1 },
+        "progress": { "$ref": "#/$defs/argumentName" }
       }
     },
     "mcpTool": {
@@ -195,6 +235,7 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "progress": { "$ref": "#/$defs/argumentName" },
         "auth": { "$ref": "#/$defs/mcpStdioAuth" }
       }
     },
@@ -210,6 +251,7 @@
           "type": "string",
           "pattern": "^https?://.+"
         },
+        "progress": { "$ref": "#/$defs/argumentName" },
         "auth": { "$ref": "#/$defs/mcpHttpAuth" }
       }
     },
@@ -266,7 +308,20 @@
         "source": { "$ref": "#/$defs/repo" },
         "ref": { "type": "string", "minLength": 1 },
         "maxInstances": { "type": "integer", "minimum": 1 },
-        "blocking": { "type": "boolean", "default": false }
+        "blocking": { "type": "boolean", "default": false },
+        "inputProperty": { "$ref": "#/$defs/argumentName" },
+        "includeText": { "type": "boolean", "default": true },
+        "includeToolCalls": { "type": "boolean", "default": true },
+        "includeErrors": { "type": "boolean", "default": true },
+        "immediate": { "type": "boolean", "default": false },
+        "hidden": { "type": "boolean", "default": false },
+        "optional": { "$ref": "#/$defs/configName" },
+        "passConfig": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/configName" },
+          "uniqueItems": true
+        },
+        "awaitsHuman": { "type": "boolean", "default": false }
       }
     },
     "hook": {
@@ -287,10 +342,7 @@
       "additionalProperties": false,
       "required": ["name", "type", "required", "description"],
       "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[A-Z][A-Z0-9_]*$"
-        },
+        "name": { "$ref": "#/$defs/configName" },
         "type": { "enum": ["text", "secret"] },
         "required": { "type": "boolean" },
         "description": { "type": "string", "minLength": 1 },
