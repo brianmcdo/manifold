@@ -5,13 +5,23 @@
   "version": "1.0.0",
   "author": "agentz",
   "license": "MIT",
-  "goals": ["Return findings a person can verify from the citations."],
+  "goals": [
+    "Return findings a person can verify from the citations.",
+    "Hand a claim to a child agent when it needs a second source."
+  ],
   "model": {
     "id": "gpt-4o-mini",
-    "fallback": [],
-    "requires": ["tools", "json"]
+    "fallback": ["gpt-4o"],
+    "requires": ["json", "tools", "images"]
   },
   "prompt": "Research the question. Use tools. Return only the output schema.",
+  "input": {
+    "type": "object",
+    "required": ["question"],
+    "properties": {
+      "question": { "type": "string" }
+    }
+  },
   "output": {
     "type": "object",
     "required": ["answer", "citations"],
@@ -23,18 +33,109 @@
       }
     }
   },
-  "bounds": { "maxSteps": 8 },
-  "context": { "history": false, "pastTools": false },
+  "bounds": {
+    "maxSteps": 8,
+    "stopTool": "wikipedia-research"
+  },
+  "context": {
+    "history": false,
+    "pastTools": false
+  },
   "tools": {
+    "search": {
+      "description": "Search the web for information",
+      "usage": "./tools/search/README.md"
+    },
+    "web": {
+      "description": "Search the web for information",
+      "package": "@agentz/search",
+      "version": "1.2.0"
+    },
     "wikipedia-research": {
       "type": "skill",
       "description": "Citation-backed Wikipedia extraction.",
       "source": "joshuaroll/wikipedia-research-skill",
       "skill": "wikipedia-research",
       "ref": "v1.0.0"
+    },
+    "files": {
+      "type": "mcp",
+      "description": "Read files in the workspace.",
+      "protocol": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "auth": {
+        "scheme": "env",
+        "description": "The host passes credentials in the server environment."
+      }
+    },
+    "docs": {
+      "type": "mcp",
+      "description": "Search indexed company documents.",
+      "protocol": "streamable-http",
+      "url": "https://mcp.example.com/docs",
+      "auth": {
+        "scheme": "oauth",
+        "description": "OAuth 2.1 access token for this server. The host obtains it."
+      }
     }
   },
-  "agents": {},
-  "hooks": [],
-  "config": []
+  "agents": {
+    "citation-checker": {
+      "description": "Check that each citation supports the answer.",
+      "source": "agentz/citation-checker",
+      "ref": "v1.0.0",
+      "maxInstances": 1,
+      "blocking": true
+    },
+    "source-finder": {
+      "description": "Find additional sources for a claim.",
+      "source": "agentz/source-finder",
+      "ref": "v1.2.0",
+      "maxInstances": 3,
+      "blocking": false
+    }
+  },
+  "hooks": [
+    {
+      "id": "compact",
+      "package": "@agentz/hooks",
+      "version": "1.0.0",
+      "on": "before_model"
+    },
+    {
+      "id": "redact-secrets",
+      "package": "@agentz/hooks",
+      "version": "1.0.0",
+      "on": "before_tool"
+    },
+    {
+      "id": "log-tool",
+      "package": "@agentz/hooks",
+      "version": "1.0.0",
+      "on": "after_tool"
+    },
+    {
+      "id": "check-output",
+      "package": "@agentz/hooks",
+      "version": "1.0.0",
+      "on": "before_return"
+    }
+  ],
+  "config": [
+    {
+      "name": "WIKI_LANG",
+      "type": "text",
+      "required": false,
+      "description": "Wikipedia language code.",
+      "scoped": false
+    },
+    {
+      "name": "DOCS_TOKEN",
+      "type": "secret",
+      "required": true,
+      "description": "Credential the host passes to the docs server.",
+      "scoped": true
+    }
+  ]
 }

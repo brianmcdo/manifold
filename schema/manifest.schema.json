@@ -138,7 +138,8 @@
       "oneOf": [
         { "$ref": "#/$defs/localTool" },
         { "$ref": "#/$defs/packageTool" },
-        { "$ref": "#/$defs/skill" }
+        { "$ref": "#/$defs/skill" },
+        { "$ref": "#/$defs/mcpTool" }
       ]
     },
     "localTool": {
@@ -174,6 +175,87 @@
         "skill": { "$ref": "#/$defs/id" },
         "ref": { "type": "string", "minLength": 1 }
       }
+    },
+    "mcpTool": {
+      "oneOf": [
+        { "$ref": "#/$defs/mcpStdio" },
+        { "$ref": "#/$defs/mcpHttp" }
+      ]
+    },
+    "mcpStdio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "description", "protocol", "command", "auth"],
+      "properties": {
+        "type": { "const": "mcp" },
+        "description": { "type": "string", "minLength": 1 },
+        "protocol": { "const": "stdio" },
+        "command": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "auth": { "$ref": "#/$defs/mcpStdioAuth" }
+      }
+    },
+    "mcpHttp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "description", "protocol", "url", "auth"],
+      "properties": {
+        "type": { "const": "mcp" },
+        "description": { "type": "string", "minLength": 1 },
+        "protocol": { "const": "streamable-http" },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://.+"
+        },
+        "auth": { "$ref": "#/$defs/mcpHttpAuth" }
+      }
+    },
+    "mcpStdioAuth": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scheme"],
+          "properties": {
+            "scheme": { "const": "none" },
+            "description": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scheme", "description"],
+          "properties": {
+            "scheme": { "const": "env" },
+            "description": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "mcpHttpAuth": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scheme"],
+          "properties": {
+            "scheme": { "const": "none" },
+            "description": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scheme", "description"],
+          "properties": {
+            "scheme": { "const": "oauth" },
+            "description": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
     },
     "agent": {
       "type": "object",

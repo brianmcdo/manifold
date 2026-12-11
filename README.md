@@ -6,7 +6,7 @@ Small enough to reason about as a whole. Isolated from the caller’s surroundin
 
 ## manifest.json
 
-One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is one agent.
+One `manifest.json` declares one agent. The file is the contract: identity, the model it was written for, the instructions, the references it may call, and the shape it must return. The host runs it. [schema/manifest.schema.json](schema/manifest.schema.json) is the schema. [example/manifest.json](example/manifest.json) is one agent with every field filled: each tool kind, child agents, hooks, and config.
 
 The field set is adapted from the [Standard Agent Spec](https://standardagentspec.org/). Providers, threads, credentials, storage, and sandboxes stay with the host.
 
@@ -62,7 +62,7 @@ Context is closed unless the manifest opens it. Omitted `context` means both fla
 
 ### Tools
 
-`tools` is an object keyed by tool id. Each value is one reference: a local note, a package, or a skill. Implementations live in that note, package, or skill.
+`tools` is an object keyed by tool id. Each value is one reference: a local note, a package, a skill, or an MCP server. Implementations live in that note, package, skill, or server.
 
 A local tool points at its own notes:
 
@@ -100,6 +100,46 @@ A skill sets `type` to `"skill"` and pins a skill in another repository:
   "source": "joshuaroll/wikipedia-research-skill",
   "skill": "wikipedia-research",
   "ref": "v1.0.0"
+}
+```
+
+An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the host must speak. `auth` is the credential expectation. The manifest holds no tokens or secrets. The host obtains them.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `protocol` | `"stdio"` or `"streamable-http"` | `stdio` is a subprocess. `streamable-http` is one HTTP endpoint. |
+| `url` | string | MCP endpoint. Required for `streamable-http`. |
+| `command` | string | Executable the host launches. Required for `stdio`. |
+| `args` | array of strings | Arguments to `command`. |
+| `auth.scheme` | `"none"`, `"env"`, or `"oauth"` | `stdio` uses `none` or `env`. `streamable-http` uses `none` or `oauth`. |
+| `auth.description` | string | What the host must supply. Required for `env` and `oauth`. |
+
+```json
+{
+  "type": "mcp",
+  "description": "Search indexed company documents.",
+  "protocol": "streamable-http",
+  "url": "https://mcp.example.com/docs",
+  "auth": {
+    "scheme": "oauth",
+    "description": "OAuth 2.1 access token for this server. The host obtains it."
+  }
+}
+```
+
+A local server uses `stdio`. Credentials, when needed, come from the environment:
+
+```json
+{
+  "type": "mcp",
+  "description": "Read files in the workspace.",
+  "protocol": "stdio",
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+  "auth": {
+    "scheme": "env",
+    "description": "The host passes credentials in the server environment."
+  }
 }
 ```
 
