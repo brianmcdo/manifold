@@ -1,49 +1,40 @@
 {
-  "name": "Agentz",
-  "description": "Agentz is a platform for creating and managing AI agents.",
+  "$schema": "../schema/manifest.schema.json",
+  "name": "citation-researcher",
+  "description": "Answer a question with citation-backed findings.",
   "version": "1.0.0",
-  "author": "Agentz",
+  "author": "agentz",
   "license": "MIT",
-  "model": "gpt-4o-mini",
-  "goals": [
-    "Create a platform for creating and managing AI agents.",
-    "Create a platform for creating and managing AI agents."
-  ],
+  "goals": ["Return findings a person can verify from the citations."],
+  "model": {
+    "id": "gpt-4o-mini",
+    "fallback": [],
+    "requires": ["tools", "json"]
+  },
+  "prompt": "Research the question. Use tools. Return only the output schema.",
+  "output": {
+    "type": "object",
+    "required": ["answer", "citations"],
+    "properties": {
+      "answer": { "type": "string" },
+      "citations": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    }
+  },
+  "bounds": { "maxSteps": 8 },
+  "context": { "history": false, "pastTools": false },
   "tools": {
-    "search": {
-      "description": "Search the web for information",
-      "usage": "./tools/search/README.md"
-    },
     "wikipedia-research": {
       "type": "skill",
-      "description": "Comprehensive Wikipedia research skill for extracting verifiable, citation-backed information in structured JSON format optimized for AI consumption and verification pipelines.",
+      "description": "Citation-backed Wikipedia extraction.",
       "source": "joshuaroll/wikipedia-research-skill",
       "skill": "wikipedia-research",
       "ref": "v1.0.0"
-    },
-    "calculator": {
-      "description": "Calculate math problems",
-      "usage": "./tools/calculator/README.md"
-    },
-    "weather": {
-      "description": "Get the weather for a given location",
-      "usage": "./tools/weather/README.md"
-    },
-    "news": {
-      "description": "Get the news for a given location",
-      "usage": "./tools/news/README.md"
-    },
-    "email": {
-      "description": "Send an email",
-      "usage": "./tools/email/README.md"
-    },
-    "calendar": {
-      "description": "Add an event to the calendar",
-      "usage": "./tools/calendar/README.md"
-    },
-    "contacts": {
-      "description": "Add a contact to the contacts",
-      "usage": "./tools/contacts/README.md"
     }
-  }
+  },
+  "agents": {},
+  "hooks": [],
+  "config": []
 }
