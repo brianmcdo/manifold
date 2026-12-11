@@ -97,13 +97,16 @@ A local tool points at its own notes:
 }
 ```
 
-A package tool pins an installable package:
+A package tool pins an installable package. `ecosystem` tells the host which package manager to use: `npm` for Node, `pypi` for Python, `cargo` for Rust, and `conan` for C++.
 
 ```json
 {
   "description": "Search the web for information",
-  "package": "@agentz/search",
-  "version": "1.2.0"
+  "package": {
+    "ecosystem": "npm",
+    "name": "@agentz/search",
+    "version": "1.2.0"
+  }
 }
 ```
 
@@ -132,9 +135,10 @@ An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the host must sp
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `protocol` | `"stdio"` or `"streamable-http"` | `stdio` is a subprocess. `streamable-http` is one HTTP endpoint. |
+| `package` | object | Required for `stdio`. `ecosystem`, `name`, and `version` of the server package. The host installs it and chooses how to launch it. |
 | `url` | string | MCP endpoint. Required for `streamable-http`. |
-| `command` | string | Executable the host launches. Required for `stdio`. |
-| `args` | array of strings | Arguments to `command`. |
+| `command` | string | Optional executable the host already has. The host uses it instead of launching `package`. |
+| `args` | array of strings | Arguments passed to the server. |
 | `auth.scheme` | `"none"`, `"env"`, or `"oauth"` | `stdio` uses `none` or `env`. `streamable-http` uses `none` or `oauth`. |
 | `auth.description` | string | What the host must supply. Required for `env` and `oauth`. |
 
@@ -151,15 +155,19 @@ An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the host must sp
 }
 ```
 
-A local server uses `stdio`. Credentials, when needed, come from the environment:
+A local server uses `stdio`. The package pin is the dependency. Credentials, when needed, come from the environment:
 
 ```json
 {
   "type": "mcp",
   "description": "Read files in the workspace.",
   "protocol": "stdio",
-  "command": "npx",
-  "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+  "package": {
+    "ecosystem": "npm",
+    "name": "@modelcontextprotocol/server-filesystem",
+    "version": "2.4.3"
+  },
+  "args": ["."],
   "auth": {
     "scheme": "env",
     "description": "The host passes credentials in the server environment."

@@ -94,6 +94,19 @@
       "type": "string",
       "pattern": "^(@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$"
     },
+    "packageRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ecosystem", "name", "version"],
+      "properties": {
+        "ecosystem": { "enum": ["npm", "pypi", "cargo", "conan"] },
+        "name": {
+          "type": "string",
+          "pattern": "^(@[A-Za-z0-9_.-]+/)?[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        },
+        "version": { "$ref": "#/$defs/semver" }
+      }
+    },
     "jsonSchema": {
       "type": "object",
       "required": ["type"],
@@ -195,11 +208,10 @@
     "packageTool": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["description", "package", "version"],
+      "required": ["description", "package"],
       "properties": {
         "description": { "type": "string", "minLength": 1 },
-        "package": { "$ref": "#/$defs/packageName" },
-        "version": { "$ref": "#/$defs/semver" },
+        "package": { "$ref": "#/$defs/packageRequirement" },
         "progress": { "$ref": "#/$defs/argumentName" }
       }
     },
@@ -225,11 +237,12 @@
     "mcpStdio": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "description", "protocol", "command", "auth"],
+      "required": ["type", "description", "protocol", "package", "auth"],
       "properties": {
         "type": { "const": "mcp" },
         "description": { "type": "string", "minLength": 1 },
         "protocol": { "const": "stdio" },
+        "package": { "$ref": "#/$defs/packageRequirement" },
         "command": { "type": "string", "minLength": 1 },
         "args": {
           "type": "array",

@@ -61,9 +61,39 @@
     },
     "web": {
       "description": "Search the web for information",
-      "package": "@agentz/search",
-      "version": "1.2.0",
+      "package": {
+        "ecosystem": "npm",
+        "name": "@agentz/search",
+        "version": "1.2.0"
+      },
       "progress": "query"
+    },
+    "doi": {
+      "description": "Resolve a DOI to a citation.",
+      "package": {
+        "ecosystem": "pypi",
+        "name": "habanero",
+        "version": "2.9.2"
+      },
+      "progress": "doi"
+    },
+    "bibliography": {
+      "description": "Parse a bibliography file.",
+      "package": {
+        "ecosystem": "cargo",
+        "name": "biblib",
+        "version": "0.10.0"
+      },
+      "progress": "source"
+    },
+    "text-format": {
+      "description": "Format text with a C++ library.",
+      "package": {
+        "ecosystem": "conan",
+        "name": "fmt",
+        "version": "11.1.4"
+      },
+      "progress": "text"
     },
     "wikipedia-research": {
       "type": "skill",
@@ -77,8 +107,12 @@
       "type": "mcp",
       "description": "Read files in the workspace.",
       "protocol": "stdio",
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "package": {
+        "ecosystem": "npm",
+        "name": "@modelcontextprotocol/server-filesystem",
+        "version": "2.4.3"
+      },
+      "args": ["."],
       "progress": "path",
       "auth": {
         "scheme": "env",
