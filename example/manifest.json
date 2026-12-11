@@ -12,12 +12,13 @@
   "prompt": "Research the question. Use tools. Return only the output schema.",
   "output": {
     "type": "object",
+    "additionalProperties": false,
     "required": ["answer", "citations"],
     "properties": {
-      "answer": { "type": "string" },
+      "answer": { "type": "string", "minLength": 1 },
       "citations": {
         "type": "array",
-        "items": { "type": "string" }
+        "items": { "type": "string", "minLength": 1 }
       }
     }
   },
@@ -28,7 +29,7 @@
       "source": {
         "forge": "github",
         "repo": "joshuaroll/wikipedia-research-skill",
-        "ref": "v1.0.0"
+        "ref": "c0ffee0000000000000000000000000000000002"
       },
       "skill": "wikipedia-research"
     }

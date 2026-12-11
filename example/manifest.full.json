@@ -9,12 +9,12 @@
   "license": "MIT",
   "goals": [
     "Return findings a person can verify from the citations.",
-    "Hand a claim to a child agent when it needs a second source."
+    "Produce an answer a later step can check."
   ],
   "model": {
     "id": "gpt-4o-mini",
     "fallback": ["gpt-4o"],
-    "requires": ["json", "tools", "images"],
+    "requires": ["tools", "images"],
     "reasoning": 40,
     "providerTools": ["web_search"]
   },
@@ -22,31 +22,37 @@
     "source": {
       "forge": "github",
       "repo": "manifold/runtime",
-      "ref": "v1.0.0"
-    }
+      "ref": "c0ffee0000000000000000000000000000000001"
+    },
+    "command": "manifold",
+    "args": ["--manifest", "manifest.json"]
   },
-  "prompt": "Research the question. Use tools. Return only the output schema.",
+  "prompt": "Research the question. Use tools. When a source includes a figure, read it. Return only the output schema.",
   "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
+    "additionalProperties": false,
     "required": ["question"],
     "properties": {
-      "question": { "type": "string" }
+      "question": { "type": "string", "minLength": 1 }
     }
   },
   "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
+    "additionalProperties": false,
     "required": ["answer", "citations"],
     "properties": {
-      "answer": { "type": "string" },
+      "answer": { "type": "string", "minLength": 1 },
       "citations": {
         "type": "array",
-        "items": { "type": "string" }
+        "items": { "type": "string", "minLength": 1 }
       }
     }
   },
   "bounds": {
     "maxSteps": 8,
-    "stopTool": "wikipedia-research"
+    "stopTool": "submit"
   },
   "context": {
     "history": false,
@@ -71,45 +77,10 @@
       "package": {
         "ecosystem": "npm",
         "name": "@manifold/search",
-        "version": "1.2.0"
+        "version": "1.2.0",
+        "integrity": "sha256-0123456789abcdef0123456789abcdef0123456789abcde="
       },
       "progress": "query"
-    },
-    "doi": {
-      "description": "Resolve a DOI to a citation.",
-      "package": {
-        "ecosystem": "pypi",
-        "name": "habanero",
-        "version": "2.9.2"
-      },
-      "progress": "doi"
-    },
-    "bibliography": {
-      "description": "Parse a bibliography file.",
-      "package": {
-        "ecosystem": "cargo",
-        "name": "biblib",
-        "version": "0.10.0"
-      },
-      "progress": "source"
-    },
-    "text-format": {
-      "description": "Format text with a C++ library.",
-      "package": {
-        "ecosystem": "conan",
-        "name": "fmt",
-        "version": "11.1.4"
-      },
-      "progress": "text"
-    },
-    "cite-style": {
-      "description": "Format a citation in a house style.",
-      "package": {
-        "ecosystem": "composer",
-        "name": "manifold/citations",
-        "version": "1.4.0"
-      },
-      "progress": "style"
     },
     "wikipedia-research": {
       "type": "skill",
@@ -117,12 +88,12 @@
       "source": {
         "forge": "github",
         "repo": "joshuaroll/wikipedia-research-skill",
-        "ref": "v1.0.0"
+        "ref": "c0ffee0000000000000000000000000000000002"
       },
       "skill": "wikipedia-research",
       "progress": "topic"
     },
-    "files": {
+    "workspace": {
       "type": "mcp",
       "description": "Read files in the workspace.",
       "protocol": "stdio",
@@ -131,11 +102,12 @@
         "name": "@modelcontextprotocol/server-filesystem",
         "version": "2.4.3"
       },
+      "command": "mcp-server-filesystem",
       "args": ["."],
-      "progress": "path",
       "auth": {
         "scheme": "env",
-        "description": "The host passes credentials in the server environment."
+        "description": "The bootloader injects FILE_TOKEN into the server environment.",
+        "config": ["FILE_TOKEN"]
       }
     },
     "docs": {
@@ -143,11 +115,15 @@
       "description": "Search indexed company documents.",
       "protocol": "streamable-http",
       "url": "https://mcp.example.com/docs",
-      "progress": "query",
       "auth": {
         "scheme": "oauth",
-        "description": "OAuth 2.1 access token for this server. The host obtains it."
+        "description": "OAuth 2.1 access token for this server. The bootloader obtains it with DOCS_TOKEN.",
+        "config": ["DOCS_TOKEN"]
       }
+    },
+    "submit": {
+      "description": "Submit the finished result and end the tool loop.",
+      "usage": "./tools/submit/README.md"
     }
   },
   "agents": {
@@ -157,18 +133,10 @@
         "forge": "gitlab",
         "host": "gitlab.example.com",
         "repo": "research/agents/citation-checker",
-        "ref": "v1.0.0"
+        "ref": "c0ffee0000000000000000000000000000000003"
       },
-      "maxInstances": 1,
-      "blocking": true,
       "inputProperty": "answer",
-      "includeText": true,
-      "includeToolCalls": false,
-      "includeErrors": true,
-      "immediate": false,
-      "hidden": false,
-      "passConfig": ["WIKI_LANG"],
-      "awaitsHuman": false
+      "passConfig": ["WIKI_LANG"]
     },
     "source-finder": {
       "description": "Find additional sources for a claim.",
@@ -177,35 +145,19 @@
         "name": "@manifold/source-finder",
         "version": "1.2.0"
       },
-      "maxInstances": 3,
-      "blocking": false,
-      "inputProperty": "claim",
-      "includeText": true,
-      "includeToolCalls": true,
-      "includeErrors": false,
-      "immediate": true,
-      "hidden": false,
+      "inputProperty": "answer",
       "optional": "EXTRA_SOURCES",
-      "passConfig": ["WIKI_LANG"],
-      "awaitsHuman": false
+      "passConfig": ["WIKI_LANG"]
     },
-    "approval": {
-      "description": "Ask a person to accept the answer before it is returned.",
+    "style-checker": {
+      "description": "Check the answer against the house citation style.",
       "source": {
         "forge": "bitbucket",
-        "repo": "manifold/approval",
-        "ref": "v1.0.0"
+        "repo": "manifold/style-checker",
+        "ref": "c0ffee0000000000000000000000000000000004"
       },
-      "maxInstances": 1,
-      "blocking": true,
-      "inputProperty": "answer",
-      "includeText": true,
-      "includeToolCalls": false,
-      "includeErrors": true,
-      "immediate": false,
-      "hidden": true,
-      "optional": "REQUIRE_APPROVAL",
-      "awaitsHuman": true
+      "path": "manifest.json",
+      "inputProperty": "answer"
     }
   },
   "hooks": [
@@ -258,22 +210,22 @@
       "name": "DOCS_TOKEN",
       "type": "secret",
       "required": true,
-      "description": "Credential the host passes to the docs server.",
+      "description": "Credential the bootloader uses to obtain the docs server token.",
+      "scoped": true
+    },
+    {
+      "name": "FILE_TOKEN",
+      "type": "secret",
+      "required": true,
+      "description": "Credential injected into the workspace server environment.",
       "scoped": true
     },
     {
       "name": "EXTRA_SOURCES",
-      "type": "text",
+      "type": "boolean",
       "required": false,
-      "description": "When set, the parent may spawn the source finder.",
+      "description": "When true, the engine includes the source-finder step.",
       "scoped": false
-    },
-    {
-      "name": "REQUIRE_APPROVAL",
-      "type": "text",
-      "required": false,
-      "description": "When set, the parent may spawn the approval child.",
-      "scoped": true
     }
   ]
 }

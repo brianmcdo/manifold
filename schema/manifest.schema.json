@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "manifest.schema.json",
   "title": "Agent manifest",
-  "description": "Contract for one isolated agent: identity, model pin, runtime pin, prompt, output schema, and references.",
+  "description": "Contract for one agent container: identity, model pin, harness, prompt, workflow input and output schemas, and the tools and child images to build.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -101,13 +101,18 @@
           "type": "string",
           "pattern": "^(@?[A-Za-z0-9_.-]+/)?[A-Za-z0-9][A-Za-z0-9_.-]*$"
         },
-        "version": { "$ref": "#/$defs/semver" }
+        "version": { "$ref": "#/$defs/semver" },
+        "integrity": {
+          "description": "SRI digest of the package. When set, the bootloader verifies it. When omitted, the bootloader resolves version and records the digest in the image.",
+          "type": "string",
+          "pattern": "^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$"
+        }
       }
     },
     "gitSource": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Repository pin. Omit host for github.com, gitlab.com, or bitbucket.org. The host chooses https or ssh.",
+      "description": "Repository pin. ref is a lowercase commit SHA. Omit host for github.com, gitlab.com, or bitbucket.org. The bootloader chooses https or ssh.",
       "required": ["forge", "repo", "ref"],
       "properties": {
         "forge": { "enum": ["github", "gitlab", "bitbucket"] },
@@ -116,7 +121,10 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$"
         },
-        "ref": { "type": "string", "minLength": 1 }
+        "ref": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        }
       }
     },
     "source": {
@@ -127,7 +135,8 @@
     },
     "jsonSchema": {
       "type": "object",
-      "required": ["type"],
+      "minProperties": 1,
+      "description": "Draft 2020-12 JSON Schema. The bootloader validates it against that meta-schema and publishes it as the step contract.",
       "properties": {
         "type": {
           "oneOf": [
@@ -135,9 +144,37 @@
             {
               "type": "array",
               "minItems": 1,
-              "items": { "type": "string", "minLength": 1 }
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
             }
           ]
+        },
+        "required": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "properties": { "type": "object" },
+        "additionalProperties": {
+          "oneOf": [{ "type": "boolean" }, { "type": "object" }]
+        },
+        "$ref": { "type": "string", "minLength": 1 },
+        "enum": { "type": "array", "minItems": 1 },
+        "oneOf": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "oneOf": [{ "type": "object" }, { "type": "boolean" }] }
+        },
+        "anyOf": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "oneOf": [{ "type": "object" }, { "type": "boolean" }] }
+        },
+        "allOf": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "oneOf": [{ "type": "object" }, { "type": "boolean" }] }
         }
       },
       "additionalProperties": true
@@ -154,8 +191,9 @@
           "uniqueItems": true
         },
         "requires": {
+          "description": "Capabilities beyond the output schema. The output schema already requires JSON.",
           "type": "array",
-          "items": { "enum": ["json", "tools", "images"] },
+          "items": { "enum": ["tools", "images"] },
           "uniqueItems": true
         },
         "reasoning": { "type": "integer", "minimum": 0, "maximum": 100 },
@@ -166,14 +204,40 @@
         }
       }
     },
-    "runtime": {
+    "gitRuntime": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Runtime or harness the author validated. The host obtains it from source. Omit it and the host chooses the harness.",
+      "description": "Harness from a git pin. command is the executable the image starts.",
+      "required": ["source", "command"],
+      "properties": {
+        "source": { "$ref": "#/$defs/gitSource" },
+        "command": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "packageRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Harness from a package pin. Omit command and the bootloader runs the package executable.",
       "required": ["source"],
       "properties": {
-        "source": { "$ref": "#/$defs/source" }
+        "source": { "$ref": "#/$defs/packageRequirement" },
+        "command": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
+    },
+    "runtime": {
+      "description": "Harness the author validated. Omit it and the bootloader uses its default harness.",
+      "oneOf": [
+        { "$ref": "#/$defs/gitRuntime" },
+        { "$ref": "#/$defs/packageRuntime" }
+      ]
     },
     "calling": {
       "type": "object",
@@ -200,7 +264,11 @@
       "required": ["maxSteps"],
       "properties": {
         "maxSteps": { "type": "integer", "minimum": 1 },
-        "stopTool": { "type": "string", "minLength": 1 }
+        "stopTool": {
+          "description": "Key in tools. The harness stops the tool loop when the model calls it, then validates the result against output.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        }
       }
     },
     "context": {
@@ -269,12 +337,15 @@
         "description": { "type": "string", "minLength": 1 },
         "protocol": { "const": "stdio" },
         "package": { "$ref": "#/$defs/packageRequirement" },
-        "command": { "type": "string", "minLength": 1 },
+        "command": {
+          "description": "Executable to run after package is installed. Omit it and the bootloader runs the package executable.",
+          "type": "string",
+          "minLength": 1
+        },
         "args": {
           "type": "array",
           "items": { "type": "string" }
         },
-        "progress": { "$ref": "#/$defs/argumentName" },
         "auth": { "$ref": "#/$defs/mcpStdioAuth" }
       }
     },
@@ -288,9 +359,8 @@
         "protocol": { "const": "streamable-http" },
         "url": {
           "type": "string",
-          "pattern": "^https?://.+"
+          "pattern": "^https://.+"
         },
-        "progress": { "$ref": "#/$defs/argumentName" },
         "auth": { "$ref": "#/$defs/mcpHttpAuth" }
       }
     },
@@ -308,10 +378,17 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["scheme", "description"],
+          "required": ["scheme", "description", "config"],
           "properties": {
             "scheme": { "const": "env" },
-            "description": { "type": "string", "minLength": 1 }
+            "description": { "type": "string", "minLength": 1 },
+            "config": {
+              "description": "Config names injected into the server environment.",
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/configName" },
+              "uniqueItems": true
+            }
           }
         }
       ]
@@ -333,7 +410,14 @@
           "required": ["scheme", "description"],
           "properties": {
             "scheme": { "const": "oauth" },
-            "description": { "type": "string", "minLength": 1 }
+            "description": { "type": "string", "minLength": 1 },
+            "config": {
+              "description": "Config names the bootloader uses to obtain the token.",
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/configName" },
+              "uniqueItems": true
+            }
           }
         }
       ]
@@ -345,21 +429,26 @@
       "properties": {
         "description": { "type": "string", "minLength": 1 },
         "source": { "$ref": "#/$defs/source" },
-        "maxInstances": { "type": "integer", "minimum": 1 },
-        "blocking": { "type": "boolean", "default": false },
-        "inputProperty": { "$ref": "#/$defs/argumentName" },
-        "includeText": { "type": "boolean", "default": true },
-        "includeToolCalls": { "type": "boolean", "default": true },
-        "includeErrors": { "type": "boolean", "default": true },
-        "immediate": { "type": "boolean", "default": false },
-        "hidden": { "type": "boolean", "default": false },
-        "optional": { "$ref": "#/$defs/configName" },
+        "path": {
+          "description": "Manifest file inside the pin. Omit it for manifest.json at the root.",
+          "type": "string",
+          "default": "manifest.json",
+          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"
+        },
+        "inputProperty": {
+          "description": "Property of the parent output the engine passes as the child input. Omit it and the engine passes the parent output object.",
+          "allOf": [{ "$ref": "#/$defs/argumentName" }]
+        },
+        "optional": {
+          "description": "Boolean config name. The engine includes this step when the value is true.",
+          "allOf": [{ "$ref": "#/$defs/configName" }]
+        },
         "passConfig": {
+          "description": "Unscoped config names copied into the child container.",
           "type": "array",
           "items": { "$ref": "#/$defs/configName" },
           "uniqueItems": true
-        },
-        "awaitsHuman": { "type": "boolean", "default": false }
+        }
       }
     },
     "hook": {
@@ -380,7 +469,7 @@
       "required": ["name", "type", "required", "description"],
       "properties": {
         "name": { "$ref": "#/$defs/configName" },
-        "type": { "enum": ["text", "secret"] },
+        "type": { "enum": ["text", "secret", "boolean"] },
         "required": { "type": "boolean" },
         "description": { "type": "string", "minLength": 1 },
         "scoped": { "type": "boolean", "default": false }
