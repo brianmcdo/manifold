@@ -4,7 +4,7 @@
 - Name an MCP server’s protocol, and the `config` names it needs. An HTTP server may set `oauth` when the site supplies the client. The manifest holds no tokens or secrets.
 - Use `agents` for child manifests. The bootloader builds each child into its own container, and the workflow engine runs that container as its own step. A tool or skill is a capability the model calls.
 - Keep `example/manifest.json` short enough to read at a glance. Keep `example/manifest.full.json` filled with every field and each tool kind, including child images, hooks, and config.
-- Write the README for software engineers as a classical package spec: one reproducible install, called from any workflow engine or from ordinary code. Keep the prose simple but cerebral, and leave field names in the field guide.
+- Write the README so a reader new to the spec can follow it. Explain a run, the small package, composition, and pins in plain language, and leave the field-by-field contract in the field guide. Keep it a classical package spec: one reproducible install, called from any workflow engine or from ordinary code.
 
 ## Learned Workspace Facts
 
