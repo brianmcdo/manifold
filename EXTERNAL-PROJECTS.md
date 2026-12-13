@@ -4,7 +4,7 @@ This repository is the spec. The projects below are separate, built in this orde
 
 ## Bootloader
 
-The packager. It reads a `manifest.json`, validates it against [`schema/manifest.schema.json`](schema/manifest.schema.json), and builds the container image. When a manifest omits `runtime`, this bootloader supplies the default harness.
+The packager. It reads a `manifest.json`, validates it against [`schema/manifest.schema.json`](spec/schema/manifest.schema.json), and builds the container image. When a manifest omits `runtime`, this bootloader supplies the default harness.
 
 ## Runtime
 
@@ -14,7 +14,7 @@ The harness sends goals, then the prompt, then the input. It offers the tools th
 
 ## Hooks
 
-Four example hooks, the ones [`example/manifest.full.json`](example/manifest.full.json) already names:
+Four example hooks, the ones [`example/manifest.full.json`](spec/example/manifest.full.json) already names:
 
 - **Compaction** (`compact`), on `before_model`.
 - **Redact secrets** (`redact-secrets`), on `before_tool`.
