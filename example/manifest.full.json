@@ -14,7 +14,7 @@
   "model": {
     "id": "gpt-4o-mini",
     "fallback": ["gpt-4o"],
-    "requires": ["tools", "images"],
+    "images": true,
     "reasoning": 40,
     "providerTools": ["web_search"]
   },
@@ -50,19 +50,12 @@
       }
     }
   },
-  "bounds": {
+  "policy": {
     "maxSteps": 8,
-    "stopTool": "submit"
-  },
-  "context": {
-    "history": false,
-    "pastTools": false
-  },
-  "calling": {
     "toolChoice": "auto",
-    "parallelToolCalls": true
-  },
-  "grants": {
+    "parallelToolCalls": true,
+    "history": false,
+    "pastTools": false,
     "code": false,
     "files": true
   },
@@ -104,26 +97,20 @@
       },
       "command": "mcp-server-filesystem",
       "args": ["."],
-      "auth": {
-        "scheme": "env",
-        "description": "The bootloader injects FILE_TOKEN into the server environment.",
-        "config": ["FILE_TOKEN"]
-      }
+      "config": ["FILE_TOKEN"]
     },
     "docs": {
       "type": "mcp",
       "description": "Search indexed company documents.",
       "protocol": "streamable-http",
       "url": "https://mcp.example.com/docs",
-      "auth": {
-        "scheme": "oauth",
-        "description": "OAuth 2.1 access token for this server. The bootloader obtains it with DOCS_TOKEN.",
-        "config": ["DOCS_TOKEN"]
-      }
+      "oauth": true,
+      "config": ["DOCS_TOKEN"]
     },
     "submit": {
       "description": "Submit the finished result and end the tool loop.",
-      "usage": "./tools/submit/README.md"
+      "usage": "./tools/submit/README.md",
+      "stop": true
     }
   },
   "agents": {
@@ -135,8 +122,7 @@
         "repo": "research/agents/citation-checker",
         "ref": "c0ffee0000000000000000000000000000000003"
       },
-      "inputProperty": "answer",
-      "passConfig": ["WIKI_LANG"]
+      "inputProperty": "answer"
     },
     "source-finder": {
       "description": "Find additional sources for a claim.",
@@ -146,8 +132,7 @@
         "version": "1.2.0"
       },
       "inputProperty": "answer",
-      "optional": "EXTRA_SOURCES",
-      "passConfig": ["WIKI_LANG"]
+      "optional": "EXTRA_SOURCES"
     },
     "style-checker": {
       "description": "Check the answer against the house citation style.",
@@ -203,29 +188,25 @@
       "name": "WIKI_LANG",
       "type": "text",
       "required": false,
-      "description": "Wikipedia language code.",
-      "scoped": false
+      "description": "Wikipedia language code."
     },
     {
       "name": "DOCS_TOKEN",
       "type": "secret",
       "required": true,
-      "description": "Credential the bootloader uses to obtain the docs server token.",
-      "scoped": true
+      "description": "Credential the bootloader uses to obtain the docs server token."
     },
     {
       "name": "FILE_TOKEN",
       "type": "secret",
       "required": true,
-      "description": "Credential injected into the workspace server environment.",
-      "scoped": true
+      "description": "Credential injected into the workspace server environment."
     },
     {
       "name": "EXTRA_SOURCES",
       "type": "boolean",
       "required": false,
-      "description": "When true, the engine includes the source-finder step.",
-      "scoped": false
+      "description": "When true, the engine includes the source-finder step."
     }
   ]
 }

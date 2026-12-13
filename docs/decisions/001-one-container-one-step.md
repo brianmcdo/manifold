@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-004](004-distill-the-manifest.md) names the harness fields `policy` and `stop`.
 
 ## Date
 
@@ -10,17 +10,17 @@ Accepted
 
 ## Context
 
-Manifold has to run inside workflow engines such as n8n, Windmill, and Temporal. Those engines already call a unit of work with a payload and wait for a result. They already retry, time out, store secrets, ask a person for approval, and connect steps.
+Manifold has to run as one call. A durable workflow engine already makes that call: a unit of work, a payload, a result, plus retries, a timeout, a secret store, and approval. n8n, Windmill, and Temporal are examples. Any engine with that shape qualifies, and so does code that starts the container itself. In that case the program owns retries, the timeout, and approval.
 
 An agent also has a model loop, tools, and other agents it might hand work to. Putting that inner loop and the engine’s graph in the same file forces every engine to grow a second scheduler, or forces the container to schedule work the engine cannot see.
 
 ## Decision
 
-One manifest builds one container. The engine calls that container once.
+One manifest builds one container. The caller invokes that container once. The caller may be a workflow engine or code that starts the container.
 
-`input` and `output` are the step’s public schemas. The harness inside the container owns the model, the tools, the hooks, and `bounds`. The engine owns retries, the wall-clock timeout, human approval, and the order of steps.
+`input` and `output` are the call’s public schemas. The harness inside the container owns the model, the tools, the hooks, and `policy`. The caller owns retries, the wall-clock timeout, human approval, and the order of calls.
 
-`agents` names other manifests. The bootloader builds each child as its own container and registers it as its own step, run after the parent. The parent container does not spawn it. `inputProperty` selects which part of the parent output the child receives. `optional` includes the step when a boolean config value is true.
+`agents` names other manifests. The bootloader builds each child as its own container and registers it as its own call, run after the parent. The parent container does not spawn it. `inputProperty` selects which part of the parent output the child receives. `optional` includes the call when a boolean config value is true.
 
 ## Alternatives considered
 
@@ -50,8 +50,9 @@ Rejected for the portable unit. A library can still be the harness inside the im
 
 ## Consequences
 
-- Human approval is an engine step. The manifest has no field for it.
-- Fan-out and concurrency limits are engine settings. The manifest has no instance cap.
+- Human approval belongs to the caller. The manifest has no field for it.
+- Fan-out and concurrency limits belong to the caller. The manifest has no instance cap.
 - A child that needs the parent’s `answer` runs after the parent, as its own step.
-- The activity is meant to finish. Long waits belong to the engine, outside the container.
+- The activity is meant to finish. Long waits belong to the caller, outside the container.
+- The caller may be a workflow engine or code that starts the container. The call is still one payload and one result.
 - [docs/bootloader.md](../bootloader.md) tells a bootloader to register children as steps rather than teach the harness to spawn them.

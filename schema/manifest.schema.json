@@ -11,7 +11,6 @@
     "version",
     "author",
     "license",
-    "goals",
     "model",
     "prompt",
     "output"
@@ -30,6 +29,7 @@
     "title": { "type": "string", "minLength": 1 },
     "icon": { "type": "string", "minLength": 1 },
     "goals": {
+      "description": "Ordered outcomes. Omit when the prompt is the whole instruction. The harness sends goals, then the prompt, then the input.",
       "type": "array",
       "minItems": 1,
       "items": { "type": "string", "minLength": 1 }
@@ -43,10 +43,7 @@
     },
     "input": { "$ref": "#/$defs/jsonSchema" },
     "output": { "$ref": "#/$defs/jsonSchema" },
-    "bounds": { "$ref": "#/$defs/bounds" },
-    "context": { "$ref": "#/$defs/context" },
-    "calling": { "$ref": "#/$defs/calling" },
-    "grants": { "$ref": "#/$defs/grants" },
+    "policy": { "$ref": "#/$defs/policy" },
     "tools": {
       "type": "object",
       "default": {},
@@ -190,11 +187,10 @@
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
         },
-        "requires": {
-          "description": "Capabilities beyond the output schema. The output schema already requires JSON.",
-          "type": "array",
-          "items": { "enum": ["tools", "images"] },
-          "uniqueItems": true
+        "images": {
+          "description": "The model must accept images. Tool calls are required when tools or providerTools is non-empty. The output schema already requires JSON.",
+          "type": "boolean",
+          "default": false
         },
         "reasoning": { "type": "integer", "minimum": 0, "maximum": 100 },
         "providerTools": {
@@ -239,45 +235,27 @@
         { "$ref": "#/$defs/packageRuntime" }
       ]
     },
-    "calling": {
+    "policy": {
+      "description": "Loop limits, tool use, caller context, and container permissions. Omit a key for its default. Omit maxSteps for no manifest step cap. The engine's wall-clock timeout is separate.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "maxSteps": { "type": "integer", "minimum": 1 },
         "toolChoice": {
           "enum": ["auto", "none", "required"],
           "default": "auto"
         },
-        "parallelToolCalls": { "type": "boolean" }
-      }
-    },
-    "grants": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
+        "parallelToolCalls": { "type": "boolean" },
+        "history": { "type": "boolean", "default": false },
+        "pastTools": { "type": "boolean", "default": false },
         "code": { "type": "boolean", "default": false },
         "files": { "type": "boolean", "default": false }
       }
     },
-    "bounds": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["maxSteps"],
-      "properties": {
-        "maxSteps": { "type": "integer", "minimum": 1 },
-        "stopTool": {
-          "description": "Key in tools. The harness stops the tool loop when the model calls it, then validates the result against output.",
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
-        }
-      }
-    },
-    "context": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "history": { "type": "boolean", "default": false },
-        "pastTools": { "type": "boolean", "default": false }
-      }
+    "stop": {
+      "description": "The harness stops the tool loop when the model calls this tool, then validates the result against output. At most one tool sets this.",
+      "type": "boolean",
+      "default": false
     },
     "tool": {
       "oneOf": [
@@ -297,7 +275,8 @@
           "type": "string",
           "pattern": "^\\./.+"
         },
-        "progress": { "$ref": "#/$defs/argumentName" }
+        "progress": { "$ref": "#/$defs/argumentName" },
+        "stop": { "$ref": "#/$defs/stop" }
       }
     },
     "packageTool": {
@@ -307,7 +286,8 @@
       "properties": {
         "description": { "type": "string", "minLength": 1 },
         "package": { "$ref": "#/$defs/packageRequirement" },
-        "progress": { "$ref": "#/$defs/argumentName" }
+        "progress": { "$ref": "#/$defs/argumentName" },
+        "stop": { "$ref": "#/$defs/stop" }
       }
     },
     "skill": {
@@ -319,7 +299,8 @@
         "description": { "type": "string", "minLength": 1 },
         "source": { "$ref": "#/$defs/source" },
         "skill": { "$ref": "#/$defs/id" },
-        "progress": { "$ref": "#/$defs/argumentName" }
+        "progress": { "$ref": "#/$defs/argumentName" },
+        "stop": { "$ref": "#/$defs/stop" }
       }
     },
     "mcpTool": {
@@ -331,7 +312,7 @@
     "mcpStdio": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "description", "protocol", "package", "auth"],
+      "required": ["type", "description", "protocol", "package"],
       "properties": {
         "type": { "const": "mcp" },
         "description": { "type": "string", "minLength": 1 },
@@ -346,13 +327,13 @@
           "type": "array",
           "items": { "type": "string" }
         },
-        "auth": { "$ref": "#/$defs/mcpStdioAuth" }
+        "config": { "$ref": "#/$defs/serverConfig" }
       }
     },
     "mcpHttp": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "description", "protocol", "url", "auth"],
+      "required": ["type", "description", "protocol", "url"],
       "properties": {
         "type": { "const": "mcp" },
         "description": { "type": "string", "minLength": 1 },
@@ -361,66 +342,19 @@
           "type": "string",
           "pattern": "^https://.+"
         },
-        "auth": { "$ref": "#/$defs/mcpHttpAuth" }
+        "oauth": {
+          "description": "The server requires OAuth. true with no config means the bootloader supplies the client. A config list also means OAuth, using those names, so oauth may be omitted.",
+          "type": "boolean"
+        },
+        "config": { "$ref": "#/$defs/serverConfig" }
       }
     },
-    "mcpStdioAuth": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["scheme"],
-          "properties": {
-            "scheme": { "const": "none" },
-            "description": { "type": "string", "minLength": 1 }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["scheme", "description", "config"],
-          "properties": {
-            "scheme": { "const": "env" },
-            "description": { "type": "string", "minLength": 1 },
-            "config": {
-              "description": "Config names injected into the server environment.",
-              "type": "array",
-              "minItems": 1,
-              "items": { "$ref": "#/$defs/configName" },
-              "uniqueItems": true
-            }
-          }
-        }
-      ]
-    },
-    "mcpHttpAuth": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["scheme"],
-          "properties": {
-            "scheme": { "const": "none" },
-            "description": { "type": "string", "minLength": 1 }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["scheme", "description"],
-          "properties": {
-            "scheme": { "const": "oauth" },
-            "description": { "type": "string", "minLength": 1 },
-            "config": {
-              "description": "Config names the bootloader uses to obtain the token.",
-              "type": "array",
-              "minItems": 1,
-              "items": { "$ref": "#/$defs/configName" },
-              "uniqueItems": true
-            }
-          }
-        }
-      ]
+    "serverConfig": {
+      "description": "Names from config. On stdio, variables injected into the server process. On streamable-http, names the bootloader uses to obtain an OAuth token.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/configName" },
+      "uniqueItems": true
     },
     "agent": {
       "type": "object",
@@ -442,12 +376,6 @@
         "optional": {
           "description": "Boolean config name. The engine includes this step when the value is true.",
           "allOf": [{ "$ref": "#/$defs/configName" }]
-        },
-        "passConfig": {
-          "description": "Unscoped config names copied into the child container.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/configName" },
-          "uniqueItems": true
         }
       }
     },
@@ -471,8 +399,7 @@
         "name": { "$ref": "#/$defs/configName" },
         "type": { "enum": ["text", "secret", "boolean"] },
         "required": { "type": "boolean" },
-        "description": { "type": "string", "minLength": 1 },
-        "scoped": { "type": "boolean", "default": false }
+        "description": { "type": "string", "minLength": 1 }
       }
     }
   }

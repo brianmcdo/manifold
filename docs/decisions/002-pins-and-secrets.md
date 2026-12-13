@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-004](004-distill-the-manifest.md) names MCP credentials as `config` on the server.
 
 ## Date
 
@@ -22,7 +22,7 @@ A package pin is `ecosystem`, `name`, and `version`. Optional `integrity` is an 
 
 A git harness sets `command`, the executable the image starts. A child manifest lives at `path`, or at `manifest.json` in the root of the pin when `path` is omitted.
 
-`config` holds names, types, and descriptions. The bootloader injects each value as an environment variable of that name. `secret` values live in the engine’s secret store. `auth.config` names the entries an MCP server needs. The manifest contains no tokens.
+`config` holds names, types, and descriptions. The bootloader injects each value as an environment variable of that name. `secret` values live in the engine’s secret store. A server’s `config` names the entries that MCP server needs. The manifest contains no tokens.
 
 ## Alternatives considered
 
@@ -51,4 +51,4 @@ Rejected. The file names the variable. The bootloader supplies the value.
 - Examples use full commit SHAs, including the short citation researcher.
 - A git `runtime` without `command` is invalid. The bootloader does not guess an entrypoint.
 - Two manifests that differ only by an unstated package digest can still be told apart after the build, because the image records the digest.
-- MCP auth text tells a person what to connect. `auth.config` tells the bootloader which names to inject.
+- A `config` description tells a person what to connect. The server’s `config` list tells the bootloader which names to inject. On an HTTP server, `oauth: true` with no names means the bootloader supplies the client.

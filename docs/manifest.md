@@ -1,6 +1,6 @@
 # Manifest
 
-Field guide for one `manifest.json`. [schema/manifest.schema.json](../schema/manifest.schema.json) is the contract. [example/manifest.json](../example/manifest.json) is a small agent. [example/manifest.full.json](../example/manifest.full.json) fills every field: the runtime pin, each tool kind, child images, hooks, and config. The [overview](../README.md) explains what the file is for.
+Field guide for one `manifest.json`. [schema/manifest.schema.json](../schema/manifest.schema.json) is the contract. [example/manifest.json](../example/manifest.json) is a small agent. [example/manifest.full.json](../example/manifest.full.json) fills every field: the runtime pin, policy, each tool kind, child images, hooks, and config. The [overview](../README.md) explains what the file is for. This repository is that spec. A registry and an installer that publish and fetch agents are separate applications.
 
 Providers, threads, credentials, storage, and sandboxes stay with the bootloader. The manifest holds no tokens or secrets.
 
@@ -22,13 +22,13 @@ One `manifest.json` declares one agent. The file is the contract: identity, the 
 
 ### Model
 
-`model` pins the model the author validated. The bootloader maps that pin onto a provider. The harness tries each `fallback` id, in order, when the provider cannot serve the current one.
+`model` pins the model the author validated. The bootloader maps that pin onto a provider. The harness tries each `fallback` id, in order, when the provider cannot serve the current one. A non-empty `tools` object or `providerTools` list means the model must accept tool calls. `images` means it must accept images. The output schema already requires JSON.
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `id` | string | Model identifier, such as `gpt-4o-mini`. |
 | `fallback` | array of strings | Models to try, in order, when `id` cannot be served. Empty or omitted means no fallback. |
-| `requires` | array of `"tools"`, `"images"` | Capabilities beyond returning the output schema. The output schema already requires JSON. |
+| `images` | boolean | The model must accept images. Default `false`. |
 | `reasoning` | integer, 0 to 100 | How much reasoning to request. The harness maps the number onto that model's own setting. Omit it to use the model's default. |
 | `providerTools` | array of strings | Tools built into the provider, such as `web_search`. |
 
@@ -76,7 +76,7 @@ A package pin uses `ecosystem`, `name`, and `version`:
 
 `prompt` is the system instruction. A string that starts with `./` or `../` is a path to a text file, resolved from the manifest. Any other string is the instruction itself.
 
-`goals` is an ordered array of outcome strings. The harness sends `goals`, then `prompt`, then the input, ahead of the tool loop.
+`goals` is an ordered array of outcome strings. Omit it when the prompt is the whole instruction. When it is present, the harness sends `goals`, then `prompt`, then the input, ahead of the tool loop. When it is omitted, the harness sends `prompt`, then the input.
 
 ### Output
 
@@ -86,39 +86,19 @@ A package pin uses `ecosystem`, `name`, and `version`:
 
 The bootloader validates both documents against the Draft 2020-12 meta-schema before it publishes the step.
 
-### Bounds
+### Policy
 
-`bounds` caps the tool loop inside the container. The engine’s own timeout is separate. The harness still stops early when `output` validates.
+`policy` is the loop limit, how the model may call tools, what caller context is open, and what the container may do beyond the tools the manifest installs. Omit the object, or omit a key, and that key takes its default. The engine’s own timeout is separate. The harness still stops early when `output` validates. The bootloader owns the sandbox and the filesystem, and it always allows egress to the model provider.
 
-| Field | Shape | Meaning |
-| --- | --- | --- |
-| `maxSteps` | integer | Maximum tool-loop steps. Required when `bounds` is present. |
-| `stopTool` | string | A key in `tools`. The harness stops the tool loop when the model calls it, then validates the result against `output`. |
-
-### Context
-
-Context is closed unless the manifest opens it. Omitted `context` means both flags are false: the agent receives its prompt, its goals, and the current input. The harness always keeps tool results from the current run. A workflow step has no caller transcript; leave both flags false.
+Context stays closed unless the manifest opens it. Omitted `history` and `pastTools` mean the agent receives its prompt, its goals when set, and the current input. The harness always keeps tool results from the current run. A workflow step has no caller transcript.
 
 | Field | Shape | Default | Meaning |
 | --- | --- | --- | --- |
-| `history` | boolean | `false` | Include a caller transcript when the engine has one. |
-| `pastTools` | boolean | `false` | Include tool results from the caller, before this run. |
-
-### Calling
-
-`calling` tells the harness how the model may use tools.
-
-| Field | Shape | Default | Meaning |
-| --- | --- | --- | --- |
+| `maxSteps` | integer | none | Maximum tool-loop steps. Omit it for no manifest step cap. |
 | `toolChoice` | `"auto"`, `"none"`, or `"required"` | `"auto"` | `auto` lets the model decide. `none` forbids tool calls. `required` demands at least one. |
 | `parallelToolCalls` | boolean | provider default | Whether the model may call several tools in one step. |
-
-### Grants
-
-`grants` is the container policy for what the model may do beyond the tools the manifest installs. The bootloader owns the sandbox and the filesystem. The bootloader always allows egress to the model provider.
-
-| Field | Shape | Default | Meaning |
-| --- | --- | --- | --- |
+| `history` | boolean | `false` | Include a caller transcript when the engine has one. |
+| `pastTools` | boolean | `false` | Include tool results from the caller, before this run. |
 | `code` | boolean | `false` | The model may run code it writes in the container. Installed packages and MCP servers run when this is false. |
 | `files` | boolean | `false` | Mount a workspace the harness and its tools can use. |
 
@@ -129,6 +109,8 @@ Context is closed unless the manifest opens it. Omitted `context` means both fla
 Every package pin in the manifest uses the same `ecosystem`, so the image carries one toolchain. The ecosystems are `npm`, `pypi`, `cargo`, `conan`, and `composer`.
 
 A local tool, a package tool, or a skill may set `progress` to the name of one short argument. The harness shows that argument while the rest of the call is still streaming. An MCP server publishes its own tools at runtime and has no single progress argument.
+
+The same three may set `stop` to true. The harness stops the tool loop when the model calls that tool, then validates the result against `output`. At most one tool sets `stop`. An MCP server cannot be that tool, because it publishes its own tools.
 
 A local tool is a note the image copies in beside the manifest. The harness reads that note to the model as the tool’s instructions.
 
@@ -199,7 +181,9 @@ A package pin uses the same `ecosystem`, `name`, and `version` as a package tool
 }
 ```
 
-An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the harness must speak. `auth` is the credential expectation. The manifest holds no tokens or secrets. The bootloader obtains them. `auth.config` names entries from `config`.
+An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the harness must speak. `config` names entries from the manifest `config`. The manifest holds no tokens or secrets. The bootloader obtains them.
+
+On `stdio`, `config` is the variables injected into the server process. Omit it when the server needs none. On `streamable-http`, `config` is the names the bootloader uses to obtain an OAuth token. A list there means OAuth, so `oauth` may be omitted. Set `oauth` to true and omit `config` when the server requires OAuth and the bootloader supplies the client from the site.
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
@@ -208,9 +192,8 @@ An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the harness must
 | `command` | string | Executable to run after `package` is installed. Omit it and the bootloader runs the package executable. |
 | `args` | array of strings | Arguments passed to that executable. |
 | `url` | string | HTTPS MCP endpoint. Required for `streamable-http`. |
-| `auth.scheme` | `"none"`, `"env"`, or `"oauth"` | `stdio` uses `none` or `env`. `streamable-http` uses `none` or `oauth`. |
-| `auth.description` | string | What the bootloader must supply. Required for `env` and `oauth`. |
-| `auth.config` | array of config names | Required for `env`: variables injected into the server. For `oauth`: credentials the bootloader uses to obtain the token. |
+| `config` | array of config names | `stdio`: variables injected into the server. `streamable-http`: names used to obtain the OAuth token. |
+| `oauth` | boolean | `streamable-http` only. `true` with no `config` means the bootloader supplies the client. |
 
 `stdio` installs the package, then execs `command` or the package executable:
 
@@ -226,11 +209,7 @@ An MCP tool sets `type` to `"mcp"`. `protocol` is the transport the harness must
   },
   "command": "mcp-server-filesystem",
   "args": ["."],
-  "auth": {
-    "scheme": "env",
-    "description": "The bootloader injects FILE_TOKEN into the server environment.",
-    "config": ["FILE_TOKEN"]
-  }
+  "config": ["FILE_TOKEN"]
 }
 ```
 
@@ -242,11 +221,19 @@ An HTTP server stays outside the image. The engine must allow egress to `url`.
   "description": "Search indexed company documents.",
   "protocol": "streamable-http",
   "url": "https://mcp.example.com/docs",
-  "auth": {
-    "scheme": "oauth",
-    "description": "OAuth 2.1 access token for this server. The bootloader obtains it with DOCS_TOKEN.",
-    "config": ["DOCS_TOKEN"]
-  }
+  "config": ["DOCS_TOKEN"]
+}
+```
+
+An HTTP server whose client lives at the site names no variables:
+
+```json
+{
+  "type": "mcp",
+  "description": "Search indexed company documents.",
+  "protocol": "streamable-http",
+  "url": "https://mcp.example.com/docs",
+  "oauth": true
 }
 ```
 
@@ -261,7 +248,8 @@ An HTTP server stays outside the image. The engine must allow egress to `url`.
 | `path` | string | Manifest file inside the pin. Omit it for `manifest.json` at the root. |
 | `inputProperty` | string | Property of the parent output the engine passes as the child input. Omit it and the engine passes the parent output object. |
 | `optional` | string | Name of a boolean `config` entry. The engine includes the step when that value is true. |
-| `passConfig` | array of strings | Config names copied into the child container. A `scoped` value stays on the agent that declared it. |
+
+A child names its own `config`. The workflow sets those values on that step. The parent does not copy its environment into the child.
 
 ### Hooks
 
@@ -290,17 +278,19 @@ An HTTP server stays outside the image. The engine must allow egress to `url`.
 | `type` | `"text"`, `"secret"`, or `"boolean"` | `secret` is stored in the engine’s secret store. `boolean` is a step flag. |
 | `required` | boolean | The run waits until the bootloader resolves this name. |
 | `description` | string | What the value is for. |
-| `scoped` | boolean | When `true`, the value is set on this container and is not copied to a child. Default `false`. |
+
+Each manifest names the variables its own container receives. A later step that needs `WIKI_LANG` declares `WIKI_LANG` in its own file.
 
 ### Bootloader checks
 
 The schema cannot express all of these. The bootloader rejects a manifest that fails one.
 
 - `input` and `output` are valid Draft 2020-12 JSON Schemas.
-- `stopTool`, when set, is a key in `tools`.
+- At most one tool sets `stop` to true, and that tool is a local note, a package, or a skill.
+- `policy.toolChoice` of `none` is invalid when a tool sets `stop`, because the model cannot call the tool that ends the loop.
+- `oauth` set to false on a `streamable-http` server that also lists `config` is invalid. A `config` list on that protocol means OAuth.
 - Every package pin uses the same `ecosystem`.
 - `config` names are unique.
 - Tool ids and agent ids do not overlap.
-- `auth.config`, `optional`, and `passConfig` each name a `config` entry.
+- A tool’s `config` names, and `optional`, each name a `config` entry.
 - `optional` names a `boolean` entry. The engine includes that step when the value is true.
-- `passConfig` lists only names whose entry on this agent has `scoped` false, and whose entry on the child is absent or not `scoped`.
