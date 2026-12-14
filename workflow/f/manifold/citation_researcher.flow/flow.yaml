@@ -1,0 +1,39 @@
+{
+  "summary": "Start citation-researcher",
+  "description": "Start the citation-researcher image, pass the question, and keep the JSON result.",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "order": [
+      "question"
+    ],
+    "properties": {
+      "question": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Question passed to the image as {\"question\": ...} on stdin."
+      }
+    },
+    "required": [
+      "question"
+    ]
+  },
+  "value": {
+    "modules": [
+      {
+        "id": "run",
+        "value": {
+          "type": "rawscript",
+          "language": "bash",
+          "content": "# shellcheck shell=bash\nquestion=\"$1\"\npayload=$(jq -nc --arg question \"$question\" '{question:$question}')\nprintf '%s' \"$payload\" | docker run --rm -i citation-researcher:1.0.0 > ./result.json\n",
+          "input_transforms": {
+            "question": {
+              "type": "javascript",
+              "expr": "flow_input.question"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

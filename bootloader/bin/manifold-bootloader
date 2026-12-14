@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  assertBuildable,
+  buildImage,
+  findRepo,
+  imageTag,
+  parseArgs,
+  readJsonFile,
+  selectEngine,
+  stage,
+  validateManifest,
+} from "../lib/bootloader.js";
+
+function fail(code, message) {
+  if (message) process.stderr.write(`${message}\n`);
+  process.exit(code);
+}
+
+function resolveRepo(flags) {
+  const schemaRel = path.join("spec", "schema", "manifest.schema.json");
+  if (flags.repo) {
+    const repo = path.resolve(process.cwd(), flags.repo);
+    if (!fs.existsSync(path.join(repo, schemaRel))) {
+      return { ok: false, code: 2, message: "repo root not found" };
+    }
+    return { ok: true, repo };
+  }
+  const repo = findRepo(process.cwd()) ?? findRepo(path.dirname(fileURLToPath(import.meta.url)));
+  if (!repo) return { ok: false, code: 2, message: "repo root not found" };
+  return { ok: true, repo };
+}
+
+const parsed = parseArgs(process.argv);
+if (!parsed.ok) fail(parsed.code, parsed.message);
+
+const located = resolveRepo(parsed.flags);
+if (!located.ok) fail(located.code, located.message);
+
+const manifestPath = path.resolve(process.cwd(), parsed.flags.manifest);
+const schemaPath = path.resolve(
+  process.cwd(),
+  parsed.flags.schema ?? path.join(located.repo, "spec", "schema", "manifest.schema.json"),
+);
+const manifestFile = readJsonFile(manifestPath);
+if (!manifestFile.ok) fail(manifestFile.code, manifestFile.message);
+const schemaFile = readJsonFile(schemaPath);
+if (!schemaFile.ok) fail(schemaFile.code, schemaFile.message);
+
+const validated = validateManifest(manifestFile.value, schemaFile.value);
+if (!validated.ok) {
+  for (const err of validated.errors) {
+    process.stderr.write(`${err.instancePath}: ${err.message}\n`);
+  }
+  process.exit(1);
+}
+
+if (parsed.command === "validate") process.exit(0);
+
+const decision = assertBuildable(manifestFile.value);
+if (!decision.ok) fail(decision.code, decision.message);
+
+const requested = parsed.flags.engine ?? "auto";
+const selected = selectEngine(requested);
+const engine = selected.ok ? selected.engine : requested;
+const runtimeDir = path.resolve(process.cwd(), parsed.flags.runtime ?? path.join(located.repo, "runtime"));
+const hooksDir = path.resolve(process.cwd(), parsed.flags.hooks ?? path.join(located.repo, "hooks"));
+const outDir = path.resolve(
+  process.cwd(),
+  parsed.flags.out ?? path.join(located.repo, "bootloader", "dist", manifestFile.value.name),
+);
+const tag = parsed.flags.tag ?? imageTag(manifestFile.value.name, manifestFile.value.version);
+const staged = stage({
+  manifestPath,
+  schemaPath,
+  repo: located.repo,
+  runtimeDir,
+  hooksDir,
+  outDir,
+  tag,
+  engine,
+});
+if (!staged.ok) fail(staged.code, staged.message);
+if (!selected.ok) fail(5, selected.message);
+
+let image = null;
+if (engine === "docker" || engine === "podman") {
+  const built = buildImage({ engine, outDir, tag });
+  if (!built.ok) fail(5, built.message);
+  image = tag;
+}
+
+const body = {
+  ok: true,
+  name: manifestFile.value.name,
+  version: manifestFile.value.version,
+  out: outDir,
+  cwd: outDir,
+  command: [path.join(outDir, "bin", "manifold"), "--manifest", "manifest.json"],
+  image,
+  engine,
+  env: staged.env,
+};
+process.stdout.write(`${JSON.stringify(body)}\n`);

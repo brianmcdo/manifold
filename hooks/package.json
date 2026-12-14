@@ -1,0 +1,19 @@
+{
+  "name": "@manifold/hooks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Pure hooks for the Manifold harness: compact, redact-secrets, log-tool, check-output.",
+  "engines": { "node": ">=20" },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./compact": "./src/compact.js",
+    "./redact-secrets": "./src/redact-secrets.js",
+    "./log-tool": "./src/log-tool.js",
+    "./check-output": "./src/check-output.js"
+  },
+  "files": ["src", "README.md"],
+  "scripts": { "test": "node --test" }
+}

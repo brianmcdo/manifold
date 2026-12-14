@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const STOP = new Set([
+  "what",
+  "does",
+  "the",
+  "do",
+  "with",
+  "from",
+  "that",
+  "this",
+  "and",
+  "for",
+  "how",
+  "when",
+  "where",
+  "which",
+  "who",
+  "why",
+  "can",
+  "are",
+  "was",
+  "has",
+]);
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const fixturesDir = path.resolve(scriptDir, "../../fixtures");
+
+function fail(line) {
+  process.stderr.write(`${line}\n`);
+  process.exitCode = 1;
+}
+
+function tokensOf(query) {
+  return (query.match(/[A-Za-z0-9]+/g) ?? [])
+    .map((token) => token.toLowerCase())
+    .filter((token) => !STOP.has(token));
+}
+
+function lineHasTokens(line, tokens) {
+  const lower = line.toLowerCase();
+  return tokens.every((token) => lower.includes(token));
+}
+
+async function main() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  let input;
+  try {
+    input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    input = null;
+  }
+  if (
+    input === null ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    typeof input.query !== "string"
+  ) {
+    fail("query is missing");
+    return;
+  }
+
+  let entries;
+  try {
+    entries = await readdir(fixturesDir, { withFileTypes: true });
+  } catch {
+    fail("fixtures/ is missing");
+    return;
+  }
+
+  const tokens = tokensOf(input.query);
+  const matches = [];
+  if (tokens.length > 0) {
+    const names = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+      .map((entry) => entry.name);
+    for (const name of names) {
+      const text = await readFile(path.join(fixturesDir, name), "utf8");
+      if (!tokens.every((token) => text.toLowerCase().includes(token))) continue;
+      const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
+      const hit = lines.find((line) => lineHasTokens(line, tokens));
+      const fallback = lines.find((line) => line.length > 0);
+      matches.push({
+        citation: `fixtures/${name}`,
+        excerpt: hit ?? fallback ?? "",
+      });
+    }
+    matches.sort((left, right) =>
+      left.citation < right.citation ? -1 : left.citation > right.citation ? 1 : 0,
+    );
+  }
+
+  process.stdout.write(`${JSON.stringify({ matches })}\n`);
+}
+
+main().catch((err) => {
+  fail(err instanceof Error ? err.message : String(err));
+});

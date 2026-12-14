@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+const payload = {
+  cwd: process.cwd(),
+  argv: process.argv.slice(2),
+  modelCmd: process.env.MANIFOLD_MODEL_CMD ?? null,
+  nodePath: process.env.NODE_PATH ?? null,
+};
+process.stdout.write(`${JSON.stringify(payload)}\n`);

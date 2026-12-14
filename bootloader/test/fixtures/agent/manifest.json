@@ -1,0 +1,64 @@
+{
+  "$schema": "../../../../spec/schema/manifest.schema.json",
+  "name": "citation-researcher",
+  "description": "Answer a question with citation-backed findings.",
+  "version": "1.0.0",
+  "author": "manifold",
+  "license": "MIT",
+  "goals": [
+    "Return findings a person can verify from the citations.",
+    "Produce an answer a later step can check."
+  ],
+  "model": { "id": "gpt-4o-mini" },
+  "prompt": "Research the question. Use tools. Return only the output schema.",
+  "input": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["question"],
+    "properties": {
+      "question": { "type": "string", "minLength": 1 }
+    }
+  },
+  "output": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["answer", "citations"],
+    "properties": {
+      "answer": { "type": "string", "minLength": 1 },
+      "citations": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "policy": { "maxSteps": 8, "toolChoice": "auto" },
+  "tools": {
+    "citations": {
+      "description": "Search local fixture files and return citation paths a person can open.",
+      "usage": "./tools/citations/README.md",
+      "progress": "query"
+    }
+  },
+  "hooks": [
+    {
+      "id": "compact",
+      "package": { "ecosystem": "npm", "name": "@manifold/hooks", "version": "1.0.0" },
+      "on": "before_model"
+    },
+    {
+      "id": "redact-secrets",
+      "package": { "ecosystem": "npm", "name": "@manifold/hooks", "version": "1.0.0" },
+      "on": "before_tool"
+    },
+    {
+      "id": "log-tool",
+      "package": { "ecosystem": "npm", "name": "@manifold/hooks", "version": "1.0.0" },
+      "on": "after_tool"
+    },
+    {
+      "id": "check-output",
+      "package": { "ecosystem": "npm", "name": "@manifold/hooks", "version": "1.0.0" },
+      "on": "before_return"
+    }
+  ]
+}

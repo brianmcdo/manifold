@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const args = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+if (process.env.ECHO_LOG) {
+  fs.writeFileSync(process.env.ECHO_LOG, JSON.stringify({
+    stdin: args,
+    argv: process.argv.slice(2),
+    cwd: process.cwd()
+  }));
+}
+if (process.env.ECHO_STDOUT !== undefined) {
+  process.stdout.write(process.env.ECHO_STDOUT);
+  process.exit(process.env.ECHO_STATUS ? Number(process.env.ECHO_STATUS) : 0);
+}
+if (process.env.ECHO_STATUS) process.exit(Number(process.env.ECHO_STATUS));
+process.stdout.write(`${JSON.stringify({ ok: true, query: args.query ?? null })}\n`);
