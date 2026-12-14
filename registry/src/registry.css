@@ -1,0 +1,19 @@
+body {
+  font: 16px/1.45 ui-sans-serif, system-ui, sans-serif;
+  margin: 1.5rem auto;
+  max-width: 64rem;
+  color: #1a1a1a;
+  background: #fff;
+}
+header {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+input, button {
+  font: inherit;
+}

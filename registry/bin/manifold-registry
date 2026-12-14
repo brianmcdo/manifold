@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+import { parseArgs, runCli } from "../src/cli.js";
+
+const code = await runCli({
+  argv: process.argv,
+  env: process.env,
+  cwd: process.cwd(),
+  scriptDir: import.meta.dirname,
+  fetch: globalThis.fetch,
+  stdout: process.stdout,
+  stderr: process.stderr
+});
+
+const parsed = parseArgs(process.argv);
+if (code !== 0 || !parsed.ok || parsed.command !== "serve") {
+  process.exit(code);
+}

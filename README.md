@@ -16,11 +16,12 @@ This repository holds that spec and a minimal path that runs it. The path valida
 | [`hooks/`](hooks/README.md) | `@manifold/hooks@1.0.0`. Four pure functions the harness calls in process. |
 | [`citation-researcher/`](citation-researcher/README.md) | The runnable example. Answers a question from local fixture files and returns citations. |
 | [`workflow/`](workflow/README.md) | One Windmill CE flow that starts image `citation-researcher:1.0.0` and keeps the JSON. |
+| [`registry/`](registry/README.md) | Local package registry. Publish, search, and install agents and libraries. The bootloader does not call it. |
 | [`docs/research/`](docs/research/bootloader.md) | Design notes for each project. |
 | [`docs/swarm/`](docs/swarm/00-brief.md) | Brief, shared contract, and build reports. |
 | [`EXTERNAL-PROJECTS.md`](EXTERNAL-PROJECTS.md) | How the five projects depend on each other. |
 
-Sibling folders stand in for registry and git pins. A local build does not publish to npm or GitHub and does not clone a forge.
+Sibling folders stand in for registry and git pins. A local build does not publish to npm or GitHub and does not clone a forge. [`registry/`](registry/README.md) is a separate local registry for publishing and installing those packages. The bootloader still copies sibling folders and does not download from it.
 
 ## Requirements
 

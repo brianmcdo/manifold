@@ -1,0 +1,25 @@
+{
+  "name": "@manifold/registry",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Local package registry for Manifold agents and libraries.",
+  "engines": { "node": ">=22.13" },
+  "bin": {
+    "manifold-registry": "./bin/manifold-registry"
+  },
+  "exports": {
+    ".": "./src/server.js",
+    "./http": "./src/http.js",
+    "./store": "./src/store.js",
+    "./tarball": "./src/tarball.js",
+    "./auth": "./src/auth.js",
+    "./names": "./src/names.js",
+    "./semver": "./src/semver.js",
+    "./db": "./src/db.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
