@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const args = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-if (process.env.ECHO_LOG) {
-  fs.writeFileSync(process.env.ECHO_LOG, JSON.stringify({
-    stdin: args,
-    argv: process.argv.slice(2),
-    cwd: process.cwd()
-  }));
+const controlPath = path.join(process.cwd(), "echo-control.json");
+const control = fs.existsSync(controlPath) ? JSON.parse(fs.readFileSync(controlPath, "utf8")) : {};
+fs.writeFileSync(path.join(process.cwd(), "echo.log"), JSON.stringify({
+  stdin: args,
+  argv: process.argv.slice(2),
+  cwd: process.cwd()
+}));
+if (Object.prototype.hasOwnProperty.call(control, "stdout")) {
+  process.stdout.write(String(control.stdout));
+  process.exit(control.status === undefined ? 0 : Number(control.status));
 }
-if (process.env.ECHO_STDOUT !== undefined) {
-  process.stdout.write(process.env.ECHO_STDOUT);
-  process.exit(process.env.ECHO_STATUS ? Number(process.env.ECHO_STATUS) : 0);
-}
-if (process.env.ECHO_STATUS) process.exit(Number(process.env.ECHO_STATUS));
+if (control.status !== undefined) process.exit(Number(control.status));
 process.stdout.write(`${JSON.stringify({ ok: true, query: args.query ?? null })}\n`);

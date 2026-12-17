@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { ALLOWED_IMAGE, assessRequest, rememberCreate } from "../docker-proxy.mjs";
 
 const workflowDir = fileURLToPath(new URL("../", import.meta.url));
 const flowPath = fileURLToPath(
@@ -30,14 +32,19 @@ ENTRYPOINT ["python", "/entrypoint.py"]
 `;
 
 const FIXTURE_STDOUT = '{"answer":"fixture","citations":["fixture"]}';
+const IMAGE_BOOTSTRAP_PASSWORD = "changeme";
+const POSTGRES_PASSWORD_ENV = "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}";
+const DATABASE_URL = `postgres://postgres:${POSTGRES_PASSWORD_ENV}@db/windmill?sslmode=disable`;
+const WORKER_COMMAND =
+  'for i in $(seq 1 100); do if [ -S /shared/docker.sock ]; then ln -sfn /shared/docker.sock /var/run/docker.sock && exec windmill; fi; sleep 0.1; done; echo "filtered docker socket was not created" >&2; exit 1';
 
-function windmillStack(image) {
+function windmillStack(image, dbImage) {
   return {
     services: {
       db: {
-        image: "postgres:16",
+        image: dbImage,
         environment: {
-          POSTGRES_PASSWORD: "changeme",
+          POSTGRES_PASSWORD: POSTGRES_PASSWORD_ENV,
           POSTGRES_DB: "windmill",
         },
         volumes: ["/var/lib/postgresql/data"],
@@ -48,11 +55,20 @@ function windmillStack(image) {
           retries: 20,
         },
       },
+      docker_proxy: {
+        image,
+        command: ["node", "/docker-proxy.mjs"],
+        volumes: [
+          "./docker-proxy.mjs:/docker-proxy.mjs:ro",
+          "/var/run/docker.sock:/host/docker.sock",
+          "filtered_docker:/shared",
+        ],
+      },
       windmill_server: {
         image,
         ports: ["127.0.0.1:8000:8000"],
         environment: {
-          DATABASE_URL: "postgres://postgres:changeme@db/windmill?sslmode=disable",
+          DATABASE_URL,
           MODE: "server",
         },
         depends_on: {
@@ -61,16 +77,21 @@ function windmillStack(image) {
       },
       windmill_worker: {
         image,
+        command: ["bash", "-c", WORKER_COMMAND],
         environment: {
           MODE: "worker",
           WORKER_GROUP: "default",
-          DATABASE_URL: "postgres://postgres:changeme@db/windmill?sslmode=disable",
+          DATABASE_URL,
         },
-        volumes: ["/var/run/docker.sock:/var/run/docker.sock"],
+        volumes: ["filtered_docker:/shared"],
         depends_on: {
           db: { condition: "service_healthy" },
+          docker_proxy: { condition: "service_started" },
         },
       },
+    },
+    volumes: {
+      filtered_docker: {},
     },
   };
 }
@@ -173,29 +194,44 @@ async function waitForVersion() {
   );
 }
 
-async function login() {
+async function loginOnce(password) {
+  const response = await fetch("http://127.0.0.1:8000/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      email: "admin@windmill.dev",
+      password,
+    }),
+  });
+  const text = await response.text();
+  const token = response.ok ? bearerToken(text) : "";
+  return { ok: response.ok && Boolean(token), status: response.status, token };
+}
+
+async function login(password) {
   let last = "no token";
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: "admin@windmill.dev",
-          password: "changeme",
-        }),
-      });
-      const token = bearerToken(await response.text());
-      if (response.ok && token) {
-        return token;
+      const result = await loginOnce(password);
+      if (result.ok && result.token) {
+        return result.token;
       }
-      last = `HTTP ${response.status}`;
+      last = `HTTP ${result.status}`;
     } catch (error) {
       last = error instanceof Error ? error.message : String(error);
     }
     await delay(2000);
   }
   throw new Error(`POST /api/auth/login did not return a token (${last})`);
+}
+
+async function setPassword(token, password) {
+  const result = await postJson("http://127.0.0.1:8000/api/users/setpassword", token, {
+    password,
+  });
+  if (result.status !== 200) {
+    throw new Error(`POST /api/users/setpassword HTTP ${result.status}: ${result.text}`);
+  }
 }
 
 async function postJson(url, token, body) {
@@ -325,15 +361,22 @@ test("flow document starts citation-researcher with the question on stdin", () =
 });
 
 test("compose file runs Postgres 16 and Windmill CE on localhost", () => {
-  const compose = JSON.parse(readFileSync(composePath, "utf8"));
+  const text = readFileSync(composePath, "utf8");
+  const compose = JSON.parse(text);
   const image = compose.services.windmill_server.image;
+  const dbImage = compose.services.db.image;
   assert.match(
     image,
     /^ghcr\.io\/windmill-labs\/windmill@sha256:[a-f0-9]{64}$/,
   );
-  assert.deepEqual(compose, windmillStack(image));
-  assert.doesNotMatch(readFileSync(composePath, "utf8"), /:main/);
-  assert.doesNotMatch(readFileSync(composePath, "utf8"), /MANIFOLD_MODEL_CMD/);
+  assert.match(dbImage, /^postgres@sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(compose, windmillStack(image, dbImage));
+  assert.equal(compose.services.docker_proxy.image, image);
+  assert.equal(compose.services.windmill_worker.image, image);
+  assert.doesNotMatch(text, /:main/);
+  assert.doesNotMatch(text, /MANIFOLD_MODEL_CMD/);
+  assert.doesNotMatch(text, /changeme/);
+  assert.doesNotMatch(text, /postgres:16/);
 });
 
 test(
@@ -341,6 +384,11 @@ test(
   { timeout: 1200000, skip: dockerInfoSkipReason() },
   async () => {
     const prev = imageId("citation-researcher:1.0.0");
+    const previousLatest = readFileSync(latestPath);
+    const postgresPassword = randomBytes(18).toString("hex");
+    const adminPassword = randomBytes(18).toString("hex");
+    const composeEnv = { ...process.env, POSTGRES_PASSWORD: postgresPassword };
+    delete composeEnv.MANIFOLD_MODEL_CMD;
     let built = false;
     let tagged = false;
     let started = false;
@@ -369,15 +417,21 @@ test(
       assert.equal(accepted.stdout, FIXTURE_STDOUT);
 
       started = true;
-      run("docker", ["compose", "up", "-d"]);
+      run("docker", ["compose", "up", "-d"], { env: composeEnv });
       await waitForVersion();
-      const token = await login();
+      const bootstrap = await login(IMAGE_BOOTSTRAP_PASSWORD);
+      await setPassword(bootstrap, adminPassword);
+      const rejected = await loginOnce(IMAGE_BOOTSTRAP_PASSWORD);
+      assert.equal(rejected.ok, false);
+      assert.equal(rejected.token, "");
+      const token = await login(adminPassword);
       await ensureFlow(token);
       await runFlow(token);
     } finally {
       try {
+        writeFileSync(latestPath, previousLatest);
         if (started) {
-          run("docker", ["compose", "down", "-v"]);
+          run("docker", ["compose", "down", "-v"], { env: composeEnv });
         }
       } finally {
         if (tagged) {
@@ -391,3 +445,106 @@ test(
     }
   },
 );
+
+function createBody(mutate) {
+  const value = {
+    Image: ALLOWED_IMAGE,
+    Entrypoint: null,
+    Cmd: null,
+    User: "",
+    WorkingDir: "",
+    Volumes: {},
+    HostConfig: {
+      Privileged: false,
+      Binds: null,
+      Mounts: null,
+      CapAdd: null,
+      PidMode: "",
+      NetworkMode: "default",
+      AutoRemove: true,
+    },
+  };
+  mutate(value);
+  return Buffer.from(JSON.stringify(value));
+}
+
+test("docker proxy allows only the contracted run", () => {
+  const ids = new Set();
+  assert.equal(assessRequest("POST", "/v1.57/containers/create", createBody(() => {}), ids).ok, true);
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.Privileged = true;
+    }), ids).reason,
+    "host config field Privileged is not allowed",
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.Binds = ["/:/host"];
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.Mounts = [{ Type: "bind", Source: "/", Target: "/host" }];
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.CapAdd = ["CAP_SYS_ADMIN"];
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.PidMode = "host";
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.HostConfig.NetworkMode = "host";
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.Entrypoint = ["/bin/sh"];
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.Cmd = ["true"];
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", "/v1.57/containers/create", createBody((body) => {
+      body.Image = "node:22-slim";
+    }), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("GET", `/v1.57/images/${encodeURIComponent(ALLOWED_IMAGE)}/json`, Buffer.alloc(0), ids).ok,
+    true,
+  );
+  assert.equal(
+    assessRequest("GET", "/v1.57/images/node:22-slim/json", Buffer.alloc(0), ids).ok,
+    false,
+  );
+  assert.equal(
+    assessRequest("POST", `/v1.57/containers/${"a".repeat(64)}/exec`, Buffer.alloc(0), ids).ok,
+    false,
+  );
+
+  const id = "c".repeat(64);
+  rememberCreate(
+    ids,
+    "/v1.57/containers/create",
+    Buffer.from(`58\r\n{"Id":"${id}","Warnings":[]}\n\r\n0\r\n\r\n`),
+  );
+  assert.equal(assessRequest("POST", `/v1.57/containers/${id}/start`, Buffer.alloc(0), ids).ok, true);
+  assert.equal(assessRequest("POST", `/v1.57/containers/${"d".repeat(64)}/start`, Buffer.alloc(0), ids).ok, false);
+  assert.equal(assessRequest("POST", `/v1.57/containers/${id.slice(0, 12)}/attach?stream=1`, Buffer.alloc(0), ids).ok, true);
+});

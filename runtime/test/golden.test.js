@@ -88,7 +88,6 @@ function run(dir, question) {
       env: {
         PATH: process.env.PATH,
         HOME: process.env.HOME ?? "",
-        MANIFOLD_MODEL_LOG: path.join(dir, "model.log"),
         HOOK_LOG: path.join(dir, "events.log")
       },
       stdio: ["pipe", "pipe", "pipe"]

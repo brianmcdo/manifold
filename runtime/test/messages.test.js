@@ -45,6 +45,53 @@ test("a missing prompt file exits 2", () => {
   );
 });
 
+test("a prompt path that leaves the manifest directory exits 2 without reading", () => {
+  const parent = tempDir();
+  const dir = path.join(parent, "agent");
+  const outside = path.join(parent, "secret.txt");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(outside, "SECRET-BYTES\n");
+  try {
+    assert.throws(
+      () => buildOpeningMessages({ prompt: "../secret.txt" }, undefined, dir),
+      (err) => err instanceof RuntimeExit && err.exitCode === 2 && err.message === "prompt path escapes manifest directory"
+    );
+    assert.throws(
+      () => buildOpeningMessages({ prompt: "../missing-secret.txt" }, undefined, dir),
+      (err) => err instanceof RuntimeExit && err.exitCode === 2 && err.message === "prompt path escapes manifest directory"
+    );
+    fs.symlinkSync(outside, path.join(dir, "prompt.txt"));
+    assert.throws(
+      () => buildOpeningMessages({ prompt: "./prompt.txt" }, undefined, dir),
+      (err) => err instanceof RuntimeExit && err.exitCode === 2 && err.message === "prompt path escapes manifest directory"
+    );
+    fs.chmodSync(outside, 0o000);
+    assert.throws(
+      () => buildOpeningMessages({ prompt: "./prompt.txt" }, undefined, dir),
+      (err) => err instanceof RuntimeExit && err.exitCode === 2 && err.message === "prompt path escapes manifest directory"
+    );
+  } finally {
+    try { fs.chmodSync(outside, 0o644); } catch { /* already removed */ }
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test("a prompt symlink that stays inside the manifest directory is read", () => {
+  const dir = tempDir();
+  try {
+    const nested = path.join(dir, "notes");
+    fs.mkdirSync(nested);
+    fs.writeFileSync(path.join(dir, "real.txt"), "from file\n");
+    fs.symlinkSync(path.join(dir, "real.txt"), path.join(nested, "prompt.txt"));
+    const messages = buildOpeningMessages({ prompt: "./notes/prompt.txt" }, undefined, dir);
+    assert.deepEqual(messages, [{ role: "system", content: "from file\n" }]);
+    const viaDotDot = buildOpeningMessages({ prompt: "./notes/../real.txt" }, undefined, dir);
+    assert.deepEqual(viaDotDot, [{ role: "system", content: "from file\n" }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("input JSON keeps source key order", () => {
   const messages = buildOpeningMessages({ prompt: "P" }, { b: 1, a: 2 }, tempDir());
   assert.equal(messages[1].content, "{\"b\":1,\"a\":2}");
@@ -63,10 +110,41 @@ test("hook messages round-trip and recover tool names", () => {
   const hook = toHookMessages(internal);
   assert.equal(hook[0].toolCallId, null);
   assert.deepEqual(hook[0].toolCalls, []);
-  assert.equal(hook[2].name, undefined);
+  assert.equal(hook[2].name, "echo");
   assert.equal(hook[2].toolCallId, "c1_0");
   assert.deepEqual(hook[1].toolCalls, [{ id: "c1_0", name: "echo", arguments: { query: "q" } }]);
   assert.deepEqual(fromHookMessages(hook), internal);
+});
+
+test("a tool result keeps its name when the assistant call is gone", () => {
+  const internal = [
+    {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "c1_0", name: "echo", arguments: { query: "q" } }]
+    },
+    { role: "tool", name: "echo", toolCallId: "c1_0", content: "{\"ok\":true}" }
+  ];
+  const orphan = toHookMessages(internal).filter((message) => message.role === "tool");
+  assert.equal(orphan[0].name, "echo");
+  assert.deepEqual(fromHookMessages(orphan), [
+    { role: "tool", name: "echo", toolCallId: "c1_0", content: "{\"ok\":true}" }
+  ]);
+});
+
+test("a tool result with no name and no assistant call is rejected", () => {
+  assert.throws(
+    () => fromHookMessages([{ role: "tool", content: "x", toolCallId: "c1_0", toolCalls: [] }]),
+    (err) => err instanceof RuntimeExit && err.exitCode === 1 && err.message === "bad message replacement"
+  );
+  assert.throws(
+    () => fromHookMessages([{ role: "tool", name: "", content: "x", toolCallId: "c1_0", toolCalls: [] }]),
+    (err) => err instanceof RuntimeExit && err.exitCode === 1 && err.message === "bad message replacement"
+  );
+  assert.throws(
+    () => fromHookMessages([{ role: "narrator", content: "x", toolCallId: null, toolCalls: [] }]),
+    (err) => err instanceof RuntimeExit && err.exitCode === 1 && err.message === "bad message replacement"
+  );
 });
 
 test("readInput parses JSON, treats whitespace and a TTY as absent, and prefers a file", async () => {

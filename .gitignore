@@ -13,6 +13,10 @@
 
 # Dependencies and build output
 node_modules/
+# The bootloader stage test copies this fixture. It is not a dependency install.
+!bootloader/test/fixtures/runtime-ok/node_modules/
+!bootloader/test/fixtures/runtime-ok/node_modules/left-pad/
+!bootloader/test/fixtures/runtime-ok/node_modules/left-pad/index.js
 dist/
 build/
 .next/

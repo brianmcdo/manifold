@@ -110,7 +110,7 @@ test("rejects an empty answer, an extra property, and an empty citation", () => 
     },
     outputSchema: SPECIMEN_SCHEMA
   }));
-  assertRejected(extra, "output_rejected", "(root): additionalProperties source");
+  assertRejected(extra, "output_rejected", "(root): additionalProperties");
 
   const emptyAnswerWins = run(base({
     output: {
@@ -129,27 +129,34 @@ test("rejects an empty answer, an extra property, and an empty citation", () => 
   assertRejected(emptyItem, "output_rejected", "citations.0: minLength 1");
 });
 
-test("rejects $ref and every unsupported keyword before judging the value", () => {
+test("returns the candidate when the schema uses a keyword this checker does not implement", () => {
+  const nestedOutput = { answer: "" };
   const nested = run(base({
-    output: { answer: "" },
+    output: nestedOutput,
     outputSchema: {
       type: "object",
       properties: { answer: { $ref: "#/defs/answer" } }
     }
   }));
-  assertRejected(nested, "unsupported_schema", "unsupported $ref at #/properties/answer");
+  assert.equal(nested.ok, true);
+  assert.deepEqual(nested.output, nestedOutput);
+  assert.notEqual(nested.output, nestedOutput);
 
+  const slashOutput = {};
   const slash = run(base({
-    output: {},
+    output: slashOutput,
     outputSchema: { properties: { "a/b": { $ref: "#/x" } } }
   }));
-  assertRejected(slash, "unsupported_schema", "unsupported $ref at #/properties/a~1b");
+  assert.equal(slash.ok, true);
+  assert.deepEqual(slash.output, slashOutput);
 
+  const tildeOutput = {};
   const tilde = run(base({
-    output: {},
+    output: tildeOutput,
     outputSchema: { properties: { "a~b": { $ref: "#/x" } } }
   }));
-  assertRejected(tilde, "unsupported_schema", "unsupported $ref at #/properties/a~0b");
+  assert.equal(tilde.ok, true);
+  assert.deepEqual(tilde.output, tildeOutput);
 
   const keywords = [
     "$ref",
@@ -186,20 +193,53 @@ test("rejects $ref and every unsupported keyword before judging the value", () =
   for (const keyword of keywords) {
     const outputSchema = { [keyword]: true };
     const result = run(base({ output: "x", outputSchema }));
-    assertRejected(result, "unsupported_schema", `unsupported ${keyword} at #`);
+    assert.equal(result.ok, true, keyword);
+    assert.equal(result.output, "x", keyword);
+    assert.equal(result.error, null, keyword);
   }
+
+  const formatOutput = { url: "https://example.com/a" };
+  const formatted = run(base({
+    output: formatOutput,
+    outputSchema: {
+      type: "object",
+      properties: { url: { type: "string", format: "uri" } }
+    }
+  }));
+  assert.equal(formatted.ok, true);
+  assert.deepEqual(formatted.output, formatOutput);
+  assert.notEqual(formatted.output, formatOutput);
+
+  const oneOfOutput = "yes";
+  const oneOf = run(base({
+    output: oneOfOutput,
+    outputSchema: { oneOf: [{ type: "string" }, { type: "number" }] }
+  }));
+  assert.equal(oneOf.ok, true);
+  assert.equal(oneOf.output, oneOfOutput);
 
   const formatInside = run(base({
     output: { citations: ["x"] },
     outputSchema: { properties: { citations: { items: { format: "uri" } } } }
   }));
-  assertRejected(formatInside, "unsupported_schema", "unsupported format at #/properties/citations/items");
+  assert.equal(formatInside.ok, true);
+  assert.deepEqual(formatInside.output, { citations: ["x"] });
 
   const tuple = run(base({
     output: { citations: ["x"] },
     outputSchema: { properties: { citations: { type: "array", items: [{ type: "string" }] } } }
   }));
-  assertRejected(tuple, "unsupported_schema", "unsupported items at #/properties/citations");
+  assert.equal(tuple.ok, true);
+  assert.deepEqual(tuple.output, { citations: ["x"] });
+
+  assertRejected(
+    run(base({
+      output: {},
+      outputSchema: { type: "object", required: ["answer"] }
+    })),
+    "output_rejected",
+    "answer: required"
+  );
 });
 
 test("rejects a schema that is not an object and a pattern that does not compile", () => {
@@ -362,7 +402,7 @@ test("does not coerce strings into numbers and checks keywords in order", () => 
       }
     })),
     "output_rejected",
-    "(root): additionalProperties zeta"
+    "(root): additionalProperties"
   );
   assertRejected(
     run(base({
@@ -370,7 +410,7 @@ test("does not coerce strings into numbers and checks keywords in order", () => 
       outputSchema: SPECIMEN_SCHEMA
     })),
     "output_rejected",
-    "(root): additionalProperties source"
+    "(root): additionalProperties"
   );
 
   assertRejected(

@@ -102,6 +102,24 @@ test("redacts secrets inside result and arguments", () => {
   assert.deepEqual(result.log.result, { note: "xx[REDACTED]yy" });
 });
 
+test("redacts configured secrets and patterns in the tool name and call id", () => {
+  const result = run(base({
+    secrets: [{ name: "FILE_TOKEN", value: "file-token-value" }],
+    tool: {
+      name: "search-file-token-value",
+      callId: `sk-${"a".repeat(24)}`,
+      arguments: { query: "manifold" },
+      result: { titles: ["Manifold"] },
+      isError: false
+    }
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.log.tool, "search-[REDACTED]");
+  assert.equal(result.log.callId, "[REDACTED]");
+  assert.deepEqual(result.log.arguments, { query: "manifold" });
+  assert.deepEqual(result.log.result, { titles: ["Manifold"] });
+});
+
 test("truncates a field only after redaction, and only when its JSON exceeds 2000", () => {
   assert.equal(JSON.stringify("a".repeat(1998)).length, 2000);
   assert.equal(JSON.stringify("a".repeat(1999)).length, 2001);

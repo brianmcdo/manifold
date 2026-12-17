@@ -89,9 +89,13 @@ test("replaces a sensitive key's whole string and leaves other JSON types", () =
     refresh_token: "m",
     "refresh-token": "n",
     refreshtoken: "o",
-    secret_key: "keep-secret-key",
+    secret_key: "s",
+    "x-api-key": "x",
+    client_secret: "c",
+    aws_secret_access_key: "w",
+    private_key: "k",
     tokens: "keep-tokens",
-    "x-api-key": "keep-x",
+    tokenCount: 4,
     query: "visible",
     count: 7,
     flag: true,
@@ -119,13 +123,17 @@ test("replaces a sensitive key's whole string and leaves other JSON types", () =
     "accesstoken",
     "refresh_token",
     "refresh-token",
-    "refreshtoken"
+    "refreshtoken",
+    "secret_key",
+    "x-api-key",
+    "client_secret",
+    "aws_secret_access_key",
+    "private_key"
   ]) {
     assert.equal(result[key], "[REDACTED]", key);
   }
-  assert.equal(result.secret_key, "keep-secret-key");
   assert.equal(result.tokens, "keep-tokens");
-  assert.equal(result["x-api-key"], "keep-x");
+  assert.equal(result.tokenCount, 4);
   assert.equal(result.query, "visible");
   assert.equal(result.count, 7);
   assert.equal(result.flag, true);
@@ -187,13 +195,24 @@ test("applies every fixed pattern and does not rescan an inserted placeholder", 
     [`github_pat_${"a".repeat(20)}`, "[REDACTED]"],
     [`xoxb-${"1".repeat(10)}`, "[REDACTED]"],
     [`sk-${"a".repeat(20)}`, "[REDACTED]"],
+    [`sk-proj-${"a".repeat(20)}`, "[REDACTED]"],
+    [`sk-ant-${"b".repeat(20)}`, "[REDACTED]"],
+    ["sk-abc", "sk-abc"],
+    [`sk-${"a".repeat(19)}`, `sk-${"a".repeat(19)}`],
     [
       "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
       "[REDACTED]"
     ],
     ["token=supersecret", "[REDACTED]"],
     ["Token = supersecret", "[REDACTED]"],
-    ["see token=abc def", "see [REDACTED] def"]
+    ["see token=abc def", "see [REDACTED] def"],
+    ["Authorization: Bearer abcdefghijklmnop", "[REDACTED]"],
+    ["use Authorization: Bearer abcdefghijklmnop now", "use [REDACTED] now"],
+    ['token = "two words here"', "[REDACTED]"],
+    ["api_key = hunter2hunter2", "[REDACTED]"],
+    ['note password="hunter two" end', "note [REDACTED] end"],
+    ["the password is swordfish", "the password is swordfish"],
+    ['{"api_key":"abcdef1234567890"}', "{[REDACTED]}"]
   ];
   for (const [query, expected] of samples) {
     const result = argumentsOf(base({
@@ -229,6 +248,80 @@ test("applies every fixed pattern and does not rescan an inserted placeholder", 
   }));
   assert.deepEqual(second.tool.arguments, first.tool.arguments);
   assert.equal(second.tool.arguments.query, "[REDACTED]");
+});
+
+test("redacts a sensitive key's whole value, including arrays, objects, and numbers", () => {
+  const result = argumentsOf(base({
+    tool: {
+      ...base().tool,
+      arguments: {
+        password: ["hunter2hunter2"],
+        token: { value: "abcdef1234567890" },
+        api_key: 123456789,
+        query: "visible"
+      }
+    }
+  }));
+  assert.equal(result.password, "[REDACTED]");
+  assert.equal(result.token, "[REDACTED]");
+  assert.equal(result.api_key, "[REDACTED]");
+  assert.equal(result.query, "visible");
+});
+
+test("replaces object keys that equal a configured secret and keeps one colliding key", () => {
+  const secret = "file-token-value";
+  const other = "other-secret";
+  const result = argumentsOf(base({
+    secrets: [
+      { name: "FILE_TOKEN", value: secret },
+      { name: "OTHER", value: other }
+    ],
+    tool: {
+      ...base().tool,
+      arguments: {
+        [secret]: "first",
+        [other]: "second",
+        query: "visible"
+      }
+    }
+  }));
+  assert.equal(Object.hasOwn(result, secret), false);
+  assert.equal(Object.hasOwn(result, other), false);
+  assert.equal(result["[REDACTED]"], "first");
+  assert.equal(result.query, "visible");
+  assert.deepEqual(Object.keys(result), ["[REDACTED]", "query"]);
+  assert.equal(JSON.stringify(result).includes(secret), false);
+
+  const collided = argumentsOf(base({
+    secrets: [{ name: "FILE_TOKEN", value: secret }],
+    tool: {
+      ...base().tool,
+      arguments: {
+        "[REDACTED]": "kept",
+        [secret]: "dropped"
+      }
+    }
+  }));
+  assert.deepEqual(collided, { "[REDACTED]": "kept" });
+
+  const short = argumentsOf(base({
+    secrets: [{ name: "TINY", value: "1234567" }],
+    tool: { ...base().tool, arguments: { "1234567": "stay" } }
+  }));
+  assert.equal(short["1234567"], "stay");
+});
+
+test("does not assign __proto__ onto the prototype", () => {
+  const input = JSON.parse('{"__proto__":{"admin":true},"query":"ok"}');
+  const result = argumentsOf(base({
+    tool: { ...base().tool, arguments: input }
+  }));
+  assert.equal(Object.prototype.admin, undefined);
+  assert.equal(Object.hasOwn(result, "__proto__"), true);
+  assert.deepEqual(result["__proto__"], { admin: true });
+  assert.equal(result.query, "ok");
+  assert.equal(result.admin, undefined);
+  assert.equal(Object.getPrototypeOf(result), Object.prototype);
 });
 
 test("leaves a frozen input unchanged", () => {

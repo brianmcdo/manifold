@@ -2,6 +2,43 @@ import fs from "node:fs";
 import path from "node:path";
 import { RuntimeExit } from "./exit.js";
 
+function lexicalInside(rootDir, target) {
+  const root = path.resolve(rootDir);
+  const resolved = path.resolve(target);
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  return resolved === root || resolved.startsWith(prefix);
+}
+
+function realInside(rootDir, target) {
+  const realRoot = fs.realpathSync(rootDir);
+  const realTarget = fs.realpathSync(target);
+  const relative = path.relative(realRoot, realTarget);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return null;
+  }
+  return realTarget;
+}
+
+function readPromptFile(manifestDir, content) {
+  const file = path.resolve(manifestDir, content);
+  if (!lexicalInside(manifestDir, file)) {
+    throw new RuntimeExit(2, "prompt path escapes manifest directory");
+  }
+  let realFile;
+  try {
+    realFile = realInside(manifestDir, file);
+  } catch (err) {
+    if (err && err.code === "ENOENT") throw new RuntimeExit(2, "missing prompt file");
+    throw new RuntimeExit(2, "prompt path escapes manifest directory");
+  }
+  if (realFile === null) throw new RuntimeExit(2, "prompt path escapes manifest directory");
+  try {
+    return fs.readFileSync(realFile, "utf8");
+  } catch {
+    throw new RuntimeExit(2, "missing prompt file");
+  }
+}
+
 export function buildOpeningMessages(manifest, inputValue, manifestDir) {
   const messages = [];
   if (manifest.goals !== undefined) {
@@ -14,12 +51,7 @@ export function buildOpeningMessages(manifest, inputValue, manifestDir) {
     if (typeof manifest.prompt !== "string") throw new RuntimeExit(2, "invalid prompt");
     let content = manifest.prompt;
     if (content.startsWith("./") || content.startsWith("../")) {
-      const file = path.resolve(manifestDir, content);
-      try {
-        content = fs.readFileSync(file, "utf8");
-      } catch {
-        throw new RuntimeExit(2, "missing prompt file");
-      }
+      content = readPromptFile(manifestDir, content);
     }
     messages.push({ role: "system", content });
   }
@@ -30,18 +62,22 @@ export function buildOpeningMessages(manifest, inputValue, manifestDir) {
 }
 
 export function toHookMessages(messages) {
-  return messages.map((message) => ({
-    role: message.role,
-    content: message.content ?? "",
-    toolCallId: message.role === "tool" ? message.toolCallId : null,
-    toolCalls: message.role === "assistant" && Array.isArray(message.toolCalls)
-      ? message.toolCalls.map((call) => ({
-        id: call.id,
-        name: call.name,
-        arguments: call.arguments
-      }))
-      : []
-  }));
+  return messages.map((message) => {
+    const hookMessage = {
+      role: message.role,
+      content: message.content ?? "",
+      toolCallId: message.role === "tool" ? message.toolCallId : null,
+      toolCalls: message.role === "assistant" && Array.isArray(message.toolCalls)
+        ? message.toolCalls.map((call) => ({
+          id: call.id,
+          name: call.name,
+          arguments: call.arguments
+        }))
+        : []
+    };
+    if (message.role === "tool") hookMessage.name = message.name;
+    return hookMessage;
+  });
 }
 
 export function fromHookMessages(hookMessages) {

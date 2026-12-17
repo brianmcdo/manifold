@@ -6,7 +6,7 @@ Do not edit `spec/`. The schema and the two examples are the contract.
 
 ## Read
 
-- `EXTERNAL-PROJECTS.md`
+- `docs/swarm/01-contract.md`
 - `spec/schema/manifest.schema.json`
 - `spec/example/manifest.json`
 - `spec/example/manifest.full.json`

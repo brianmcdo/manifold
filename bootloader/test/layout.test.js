@@ -38,6 +38,7 @@ COPY tools /app/tools
 COPY fixtures /app/fixtures
 ENV NODE_PATH=/app/node_modules
 ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model
+USER node
 ENTRYPOINT ["/app/bin/manifold"]
 CMD ["--manifest", "manifest.json"]
 `;
@@ -48,6 +49,7 @@ COPY manifest.json build-info.json /app/
 COPY bin /app/bin
 COPY runtime /app/runtime
 ENV NODE_PATH=/app/node_modules
+USER node
 ENTRYPOINT ["/app/bin/manifold"]
 CMD ["--manifest", "manifest.json"]
 `;
@@ -96,7 +98,7 @@ test("Dockerfile and wrapper default MANIFOLD_MODEL_CMD", () => {
   });
   assert.equal(started.status, 0, started.stderr);
   const payload = JSON.parse(started.stdout);
-  assert.equal(payload.cwd, out);
+  assert.equal(fs.realpathSync(payload.cwd), fs.realpathSync(out));
   assert.deepEqual(payload.argv, ["--manifest", "manifest.json"]);
   assert.equal(payload.modelCmd, path.join(out, "fixtures", "fake-model"));
   assert.equal(payload.nodePath.split(":")[0], path.join(out, "node_modules"));
@@ -152,7 +154,7 @@ test("a manifest without fixtures leaves env empty and omits the model ENV", () 
   });
   assert.equal(started.status, 0, started.stderr);
   const payload = JSON.parse(started.stdout);
-  assert.equal(payload.cwd, path.resolve(out));
+  assert.equal(fs.realpathSync(payload.cwd), fs.realpathSync(out));
   assert.equal(payload.modelCmd, null);
   assert.equal(payload.nodePath, null);
 });

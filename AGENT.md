@@ -12,9 +12,9 @@ The schema is wider than the bootloader. `validate` accepts `spec/example/manife
 
 `registry/` is a local publish, search, and install store on `127.0.0.1:4873`. The bootloader does not call it. A local build copies sibling folders. Sibling folders stand in for the two pins this bootloader installs: the default harness in `runtime/`, and `@manifold/hooks@1.0.0`.
 
-Two documents disagree with the tree. `README.md` and `docs/swarm/00-brief.md` cite `EXTERNAL-PROJECTS.md`, and that file is absent. The brief lists registry publishing as outside v1, and `registry/` is implemented. The bootloader boundary above is the one to trust. `spec/example/` describes a `citation-researcher` whose tool is a pinned Wikipedia skill. The runnable agent of the same name searches `fixtures/*.md` with `./tools/citations/run`.
+How the projects depend on each other is the shared contract in `docs/swarm/01-contract.md`. The brief lists registry publishing as outside v1, and `registry/` is implemented. The bootloader boundary above is the one to trust. `spec/example/` describes a `citation-researcher` whose tool is a pinned Wikipedia skill. The runnable agent of the same name searches `fixtures/*.md` with `./tools/citations/run`.
 
-`SECURITY.md` is an open backlog. High items include symlink follows while staging, an unjailed prompt read, model and tool processes that inherit the parent environment, incomplete secret redaction, and a Windmill worker that mounts the host Docker socket and ships with the password `changeme`. Leave those findings in place unless the task is to fix one of them. A change that touches staging, prompt loading, process spawn, redaction, or the Windmill compose file should not widen them.
+`SECURITY.md` is the security review. The high items are fixed: staging refuses agent symlinks, prompt and tool paths must stay inside the manifest directory, model and tool processes get an allowlisted environment, redaction covers nested secret values, and the Windmill compose file does not ship `changeme` or give the worker the host Docker socket. What remains is listed there. A change that touches staging, prompt loading, process spawn, redaction, or the Windmill compose file should not widen those residuals.
 
 ## Authority
 
@@ -24,7 +24,8 @@ When two documents disagree, use the first source that applies:
 2. `docs/swarm/01-contract.md` wins over `docs/research/` for filenames, commands, JSON shapes, and the image contract.
 3. The root `README.md` is the operator guide for the path the contract names.
 4. `docs/research/` supplies behavior the contract does not restate.
-5. `docs/superpowers/plans/` records how the projects were built. It is not the current contract.
+
+Dated build plans were removed. They are not the current contract.
 
 ## Stack
 
@@ -62,6 +63,8 @@ node bootloader/bin/manifold-bootloader validate --manifest citation-researcher/
 node bootloader/bin/manifold-bootloader build --manifest citation-researcher/manifest.json --engine dir
 ```
 
+Root `npm test` runs these commands in this order:
+
 ```sh
 npm test --prefix runtime
 node --test bootloader/test/*.test.js
@@ -71,7 +74,7 @@ node --test citation-researcher/test/golden.test.js
 npm test --prefix registry
 ```
 
-`bootloader/` has no `test` script. Invoke `node --test` on its files. `citation-researcher`'s `npm test` covers the manifest, the tool, and the fake model. The golden test is the separate command above. `npm test --prefix workflow` needs a Docker daemon and skips when `docker info` fails. It tags a fixture image for the run and restores any previous `citation-researcher:1.0.0` tag.
+`bootloader/` has no `test` script. Invoke `node --test` on its files. `citation-researcher`'s `npm test` covers the manifest, the tool, and the fake model. The golden test is the separate command above. `npm run test:workflow` is `npm test --prefix workflow`. It needs a Docker daemon and skips when `docker info` fails. It tags a fixture image for the run and restores any previous `citation-researcher:1.0.0` tag. It is not part of `npm test`.
 
 ## Run contract
 

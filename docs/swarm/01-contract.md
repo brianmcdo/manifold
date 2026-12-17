@@ -35,7 +35,7 @@ Additions:
 - Hooks copy: a pin of npm `@manifold/hooks` `1.0.0` copies the sibling `hooks/` tree to `node_modules/@manifold/hooks`. The package has no dependencies.
 - From the manifest directory, `build` copies `manifest.json` byte for byte, the parent directory of each local tool `usage` file, and `fixtures/` when that directory exists. It does not copy `test/` or the project `README.md`.
 - `bin/manifold` is the shell wrapper in the bootloader research. Before `exec`, if `MANIFOLD_MODEL_CMD` is unset and `$ROOT/fixtures/fake-model` exists, the wrapper exports `MANIFOLD_MODEL_CMD` to that absolute path.
-- Dockerfile: `FROM node:22-bookworm-slim`, `WORKDIR /app`, `ENV NODE_PATH=/app/node_modules`, `ENTRYPOINT ["/app/bin/manifold"]`, `CMD ["--manifest", "manifest.json"]`. When `fixtures/fake-model` exists, also `ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model`.
+- Dockerfile: `FROM node:22-bookworm-slim`, `WORKDIR /app`, `ENV NODE_PATH=/app/node_modules`, `USER node`, `ENTRYPOINT ["/app/bin/manifold"]`, `CMD ["--manifest", "manifest.json"]`. When `fixtures/fake-model` exists, also `ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model`. The image copies each staged tool directory and a `./` prompt file, not only `tools/`.
 
 `validate` accepts both files in `spec/example/`. `build` of either exits 4. The runnable manifest is `citation-researcher/manifest.json`.
 

@@ -146,7 +146,8 @@ test("build --engine dir copies the citations tool directory and fixtures", () =
   assert.equal(info.name, "citation-researcher");
   assert.equal(info.version, "1.0.0");
   assert.equal(info.runtime.kind, "default");
-  assert.equal(info.runtime.path, path.resolve(runtimeDir));
+  assert.equal(info.runtime.path, "runtime");
+  assert.equal(path.isAbsolute(info.runtime.path), false);
   assert.equal(info.runtime.command, "manifold");
   assert.deepEqual(info.runtime.args, ["--manifest", "manifest.json"]);
   assert.equal(info.engine, "dir");
@@ -211,7 +212,10 @@ test("git runtime stand-in reports local-git and does not compare ref", () => {
   assert.equal(result.status, 0, result.stderr);
   const info = JSON.parse(fs.readFileSync(path.join(out, "build-info.json"), "utf8"));
   assert.equal(info.runtime.kind, "local-git");
-  assert.equal(info.runtime.path, path.resolve(runtimeDir));
+  assert.equal(info.runtime.path, "runtime");
+  assert.equal(path.isAbsolute(info.runtime.path), false);
+  const rawInfo = fs.readFileSync(path.join(out, "build-info.json"), "utf8");
+  assert.equal(rawInfo.includes(path.resolve(runtimeDir)), false);
   assert.deepEqual(info.runtime.args, ["--manifest", "manifest.json"]);
 });
 
@@ -335,4 +339,189 @@ test("a manifest with no hooks does not read hooks/", () => {
   assert.equal(fs.existsSync(path.join(out, "node_modules")), false);
   assert.equal(fs.existsSync(path.join(out, "fixtures")), false);
   assert.equal(fs.existsSync(path.join(out, "tools")), false);
+});
+
+function stringValues(value, found = []) {
+  if (typeof value === "string") found.push(value);
+  else if (Array.isArray(value)) {
+    for (const item of value) stringValues(item, found);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) stringValues(item, found);
+  }
+  return found;
+}
+
+test("build-info.json contains no absolute host path", () => {
+  const { result, out } = build(manifestPath);
+  assert.equal(result.status, 0, result.stderr);
+  const raw = fs.readFileSync(path.join(out, "build-info.json"), "utf8");
+  const info = JSON.parse(raw);
+  assert.equal(info.runtime.path, "runtime");
+  assert.equal(raw.includes(path.resolve(runtimeDir)), false);
+  for (const value of stringValues(info)) {
+    assert.equal(path.isAbsolute(value), false, value);
+  }
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.out, out);
+  assert.equal(path.isAbsolute(body.out), true);
+  assert.equal(path.isAbsolute(body.command[0]), true);
+});
+
+test("Dockerfile copies prompt.md and a tool directory outside tools/", () => {
+  const file = copyAgent((manifest) => {
+    manifest.prompt = "./prompt.md";
+    manifest.tools.citations.usage = "./skills/search/README.md";
+  });
+  const dir = path.dirname(file);
+  fs.writeFileSync(path.join(dir, "prompt.md"), "do the thing\n");
+  const skillDir = path.join(dir, "skills", "search");
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, "README.md"), "search usage\n");
+  fs.writeFileSync(path.join(skillDir, "run"), "#!/bin/sh\nprintf '{}\\n'\n");
+  const { result, out } = build(file);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(out, "prompt.md"), "utf8"), "do the thing\n");
+  assert.equal(fs.readFileSync(path.join(out, "skills/search/README.md"), "utf8"), "search usage\n");
+  assert.equal(fs.existsSync(path.join(out, "tools")), false);
+  assert.equal((fs.statSync(path.join(out, "skills/search/run")).mode & 0o111) !== 0, true);
+  const dockerfile = fs.readFileSync(path.join(out, "Dockerfile"), "utf8");
+  assert.match(dockerfile, /^COPY skills \/app\/skills$/m);
+  assert.match(dockerfile, /^COPY prompt\.md \/app\/prompt\.md$/m);
+  assert.doesNotMatch(dockerfile, /^COPY tools /m);
+  assert.match(dockerfile, /^FROM node:22-bookworm-slim$/m);
+  assert.match(dockerfile, /^USER node$/m);
+  assert.match(dockerfile, /^ENTRYPOINT \["\/app\/bin\/manifold"\]$/m);
+  assert.match(dockerfile, /^CMD \["--manifest", "manifest.json"\]$/m);
+  assert.match(dockerfile, /^ENV NODE_PATH=\/app\/node_modules$/m);
+});
+
+function outsideTarget(name) {
+  const file = path.join(os.tmpdir(), `manifold-outside-${process.pid}-${name}`);
+  fs.writeFileSync(file, "secret\n");
+  fs.chmodSync(file, 0o600);
+  return file;
+}
+
+test("a symlink in a tool directory exits 2 and does not chmod the target", () => {
+  const outside = outsideTarget("tool");
+  const before = fs.statSync(outside).mode;
+  const file = copyAgent(() => {});
+  const run = path.join(path.dirname(file), "tools", "citations", "run");
+  fs.rmSync(run);
+  fs.symlinkSync(outside, run);
+  const { result, out } = build(file);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /symlink/);
+  assert.equal(fs.statSync(outside).mode, before);
+  assert.equal(fs.readFileSync(outside, "utf8"), "secret\n");
+  assert.equal(fs.readFileSync(path.join(out, "keep.txt"), "utf8"), "old");
+});
+
+test("a symlink in fixtures exits 2 and does not chmod the target", () => {
+  const outside = outsideTarget("fixtures");
+  const before = fs.statSync(outside).mode;
+  const file = copyAgent(() => {});
+  const fake = path.join(path.dirname(file), "fixtures", "fake-model");
+  fs.rmSync(fake);
+  fs.symlinkSync(outside, fake);
+  const { result, out } = build(file);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /symlink/);
+  assert.equal(fs.statSync(outside).mode, before);
+  assert.equal(fs.readFileSync(outside, "utf8"), "secret\n");
+  assert.equal(fs.readFileSync(path.join(out, "keep.txt"), "utf8"), "old");
+});
+
+test("a symlink in hooks exits 2", () => {
+  const outside = outsideTarget("hooks");
+  const before = fs.statSync(outside).mode;
+  const hooks = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-hooks-"));
+  fs.cpSync(hooksDir, hooks, { recursive: true });
+  fs.symlinkSync(outside, path.join(hooks, "linked.js"));
+  const { result, out } = build(manifestPath, ["--hooks", hooks]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /symlink/);
+  assert.equal(fs.statSync(outside).mode, before);
+  assert.equal(fs.readFileSync(path.join(out, "keep.txt"), "utf8"), "old");
+});
+
+test("runtime symlinks are copied verbatim", () => {
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-rt-"));
+  fs.cpSync(runtimeDir, runtime, { recursive: true, verbatimSymlinks: true });
+  fs.mkdirSync(path.join(runtime, "node_modules", "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(runtime, "node_modules", "pkg", "index.js"), "pkg\n");
+  fs.symlinkSync("./pkg", path.join(runtime, "node_modules", "alias"));
+  const { result, out } = build(manifestPath, ["--runtime", runtime]);
+  assert.equal(result.status, 0, result.stderr);
+  const alias = path.join(out, "runtime", "node_modules", "alias");
+  assert.equal(fs.lstatSync(alias).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(alias), "./pkg");
+  assert.equal(path.isAbsolute(fs.readlinkSync(alias)), false);
+});
+
+test("a runtime bin symlink outside the runtime tree exits 2 without chmod", () => {
+  const outside = outsideTarget("runtime-bin");
+  const before = fs.statSync(outside).mode;
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-rt-"));
+  fs.cpSync(runtimeDir, runtime, { recursive: true, verbatimSymlinks: true });
+  const bin = path.join(runtime, "bin", "manifold");
+  fs.rmSync(bin);
+  fs.symlinkSync(outside, bin);
+  const { result, out } = build(manifestPath, ["--runtime", runtime]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /symlink/);
+  assert.equal(fs.statSync(outside).mode, before);
+  assert.equal(fs.readFileSync(path.join(out, "keep.txt"), "utf8"), "old");
+});
+
+test("a non-kebab manifest name does not delete the output directory", () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(repo, "spec", "schema", "manifest.schema.json"), "utf8"));
+  delete schema.properties.name.pattern;
+  const schemaDir = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-schema-"));
+  const schemaPath = path.join(schemaDir, "schema.json");
+  fs.writeFileSync(schemaPath, `${JSON.stringify(schema)}\n`);
+  const file = copyAgent((manifest) => {
+    manifest.name = "NotKebab";
+  });
+  const { result, out } = build(file, ["--schema", schemaPath]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /kebab-case/);
+  assert.equal(fs.readFileSync(path.join(out, "keep.txt"), "utf8"), "old");
+  assert.equal(fs.existsSync(path.join(out, "manifest.json")), false);
+});
+
+test("refusing the filesystem root or the repo root deletes nothing", () => {
+  const sentinel = path.join(here, ".keep-out-sentinel");
+  fs.writeFileSync(sentinel, "keep\n");
+  try {
+    for (const target of ["/", repo]) {
+      const result = run([
+        "build",
+        "--manifest",
+        manifestPath,
+        "--runtime",
+        runtimeDir,
+        "--hooks",
+        hooksDir,
+        "--out",
+        target,
+        "--engine",
+        "dir",
+        "--repo",
+        repo,
+      ]);
+      assert.equal(result.status, 2, result.stderr);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /refusing to delete/);
+      assert.equal(fs.readFileSync(sentinel, "utf8"), "keep\n");
+      assert.equal(fs.existsSync(path.join(repo, "bootloader", "package.json")), true);
+    }
+  } finally {
+    fs.rmSync(sentinel, { force: true });
+  }
 });

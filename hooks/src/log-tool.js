@@ -38,8 +38,8 @@ export function run(event) {
     hook: "log-tool",
     agent: event.agent.name,
     step: event.step,
-    tool: event.tool.name,
-    callId: event.tool.callId,
+    tool: redactValue(event.tool.name, event.secrets),
+    callId: redactValue(event.tool.callId, event.secrets),
     ok: event.tool.isError === false,
     arguments: limitField(redactValue(event.tool.arguments, event.secrets)),
     result: limitField(redactValue(event.tool.result, event.secrets))

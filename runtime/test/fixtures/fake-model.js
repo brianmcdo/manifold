@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const request = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-if (process.env.MANIFOLD_MODEL_LOG) {
-  fs.appendFileSync(process.env.MANIFOLD_MODEL_LOG, `${JSON.stringify(request)}\n`);
-}
+fs.appendFileSync(path.join(process.cwd(), "model.log"), `${JSON.stringify(request)}\n`);
 const toolMessage = [...request.messages].reverse().find((message) => message.role === "tool");
 if (!toolMessage) {
   const user = request.messages.find((message) => message.role === "user");

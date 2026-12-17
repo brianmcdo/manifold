@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { childEnv } from "./child-env.js";
+
+const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 
 export function buildModelRequest(manifest, step, messages) {
   const source = manifest.model ?? {};
@@ -71,12 +74,35 @@ export function callModel(cmd, request, cwd) {
       settled = true;
       resolve(value);
     };
-    const child = spawn(cmd, [], { cwd, stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn(cmd, [], {
+      cwd,
+      env: childEnv(),
+      stdio: ["pipe", "pipe", "inherit"]
+    });
     let stdout = "";
+    let received = 0;
+    let tooLarge = false;
+    const stopForSize = () => {
+      if (tooLarge) return;
+      tooLarge = true;
+      stdout = "";
+      try { child.kill("SIGKILL"); } catch { /* already exited */ }
+    };
     child.on("error", (err) => finish({ error: err.message }));
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stdout.on("error", () => {});
+    child.stdout.on("data", (chunk) => {
+      if (tooLarge) return;
+      const bytes = Buffer.byteLength(chunk);
+      if (received + bytes > MAX_STDOUT_BYTES) {
+        stopForSize();
+        return;
+      }
+      received += bytes;
+      stdout += chunk;
+    });
     child.on("close", (status) => {
+      if (tooLarge) return finish({ error: "model output too large" });
       if (status !== 0) return finish({ error: `model exited ${status}` });
       let body;
       try {
@@ -89,7 +115,15 @@ export function callModel(cmd, request, cwd) {
       }
       finish(normalizeAssistant(request.step, body.message));
     });
-    child.stdin.write(`${JSON.stringify(request)}\n`);
-    child.stdin.end();
+    child.stdin.on("error", (err) => {
+      if (err && (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED")) return;
+    });
+    try {
+      child.stdin.write(`${JSON.stringify(request)}\n`);
+      child.stdin.end();
+    } catch (err) {
+      if (err && (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED")) return;
+      finish({ error: err.message });
+    }
   });
 }

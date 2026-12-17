@@ -4,7 +4,7 @@ Runnable manifest: `citation-researcher/manifest.json`. `spec/example/` stays th
 
 This manifest follows the full specimen (`spec/example/manifest.full.json`): same identity, both goals, `model.id` `gpt-4o-mini`, the full input and output schemas, the four hooks, `maxSteps` 8, and `toolChoice` `auto`. It drops `runtime` and every pin that needs GitHub, a published npm package, OAuth, or a live model. One local tool, `citations`, reads markdown files baked into the image and returns those paths. The image command is still `manifold --manifest manifest.json`. The workflow starts image `citation-researcher:1.0.0` (workdir `/app`) or, when no container engine is present, the directory `citation-researcher/build/`.
 
-Sources: `docs/swarm/00-brief.md`, `EXTERNAL-PROJECTS.md`, `spec/README.md`, `spec/schema/manifest.schema.json`, `spec/example/manifest.json`, `spec/example/manifest.full.json`, `citation-researcher/README.md`.
+Sources: `docs/swarm/00-brief.md`, `docs/swarm/01-contract.md`, `spec/README.md`, `spec/schema/manifest.schema.json`, `spec/example/manifest.json`, `spec/example/manifest.full.json`, `citation-researcher/README.md`.
 
 ## 1. What v1 does
 

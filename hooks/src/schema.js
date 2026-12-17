@@ -323,7 +323,7 @@ function judge(schema, value, segments) {
     }
     const extras = Object.keys(value).filter((key) => !Object.hasOwn(properties, key));
     if (schema.additionalProperties === false && extras.length > 0) {
-      return failure("output_rejected", `${pathLabel(segments)}: additionalProperties ${extras[0]}`);
+      return failure("output_rejected", `${pathLabel(segments)}: additionalProperties`);
     }
     if (isPlainObject(schema.additionalProperties)) {
       for (const key of extras) {
@@ -336,14 +336,43 @@ function judge(schema, value, segments) {
 }
 
 /**
+ * Keywords this checker does not implement are left for the runtime's
+ * schema validator. A schema that uses any of them is not judged here.
+ * @param {unknown} schema
+ * @returns {boolean}
+ */
+function schemaUsesUnimplemented(schema) {
+  if (typeof schema === "boolean" || !isPlainObject(schema)) return false;
+  for (const key of Object.keys(schema)) {
+    if (IGNORED.has(key)) continue;
+    if (!IMPLEMENTED.has(key)) return true;
+  }
+  if (Array.isArray(schema.items)) return true;
+  if (isPlainObject(schema.items) && schemaUsesUnimplemented(schema.items)) return true;
+  if (isPlainObject(schema.properties)) {
+    for (const child of Object.values(schema.properties)) {
+      if (schemaUsesUnimplemented(child)) return true;
+    }
+  }
+  if (isPlainObject(schema.additionalProperties) && schemaUsesUnimplemented(schema.additionalProperties)) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * @param {boolean | object} schema
  * @param {unknown} value
  * @returns {{ code: string, message: string } | null}
  */
 export function assess(schema, value) {
-  if (typeof schema !== "boolean") {
-    const problem = scan(schema, "#");
-    if (problem) return problem;
+  if (typeof schema === "boolean") return judge(schema, value, []);
+  if (!isPlainObject(schema)) return failure("invalid_schema", "invalid schema at #");
+  if (schemaUsesUnimplemented(schema)) return null;
+  const problem = scan(schema, "#");
+  if (problem) {
+    if (problem.code === "unsupported_schema") return null;
+    return problem;
   }
   return judge(schema, value, []);
 }

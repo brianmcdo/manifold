@@ -1,43 +1,39 @@
 # Security backlog
 
-Open findings from the review of bootloader, runtime, hooks, citation-researcher, and workflow. Citation researcher had none. The registry review findings (symlink follows on the database and tarball path, a stale `.partial` blocking publish, `serve` exiting when flags come first, and extract leaving a partial tree) are fixed and are not listed here.
+Review of bootloader, runtime, hooks, citation-researcher, workflow, and registry. Citation researcher had none. The earlier registry findings (symlink follows on the database and tarball path, a stale `.partial` blocking publish, `serve` exiting when flags come first, and extract leaving a partial tree) are fixed.
 
-Line numbers are the code as reviewed. Each item is still open.
+The high items below are fixed. The remaining rows are residuals, not open copies of those bugs.
 
-## High
+## Fixed
 
-| ID | Location | Concern |
+| ID | What changed |
+| --- | --- |
+| BL-1 | Agent trees (tool directories, the prompt file, `fixtures/`, `hooks/`) refuse symlinks. `chmod` is not called on a symlink. `runtime/` is copied with verbatim symlinks, and `runtime/bin/manifold` is chmod'd only when its real path stays inside the staged runtime directory. |
+| BL-2 | `stage` deletes the output directory only when `manifest.name` is kebab-case and the directory is neither the filesystem root nor the repo root. |
+| BL-3 | A symlink in `hooks/` fails the build before the integrity digest is recorded. |
+| BL-4 | `build-info.json` records `runtime.path` as `runtime`. The image does not contain the host path. |
+| BL-5 | The generated image sets `USER node`. |
+| RT-1 | A `./` or `../` prompt is read only when its real path stays inside the manifest directory. |
+| RT-2 | The model process and each tool process get an allowlist: `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `NODE_PATH`, `USER`, `LOGNAME`, `SHELL`. |
+| RT-4 | After `before_return`, the candidate is checked against `output` again. A hook cannot replace it with a value the schema rejects. |
+| RT-5 | A tool `usage` path and its `run` file must stay inside the manifest directory after symlink resolution. |
+| RT-6 | Model and tool stdout are capped at 8 MiB. Omitting `policy.maxSteps` is still unlimited, which the spec requires. There is no wall-clock timeout in this harness. |
+| HK-1 | `compact` redacts kept message text and tool arguments with the configured secrets. |
+| HK-2 | An object key equal to a configured secret is replaced with `[REDACTED]`. |
+| HK-3 | A sensitive key redacts the whole value, including arrays and nested objects. |
+| HK-4 | `sk-proj-` and `sk-ant-` keys match the `sk-` pattern. |
+| HK-5 | The key list includes `x-api-key`, `secret_key`, `client_secret`, `aws_secret_access_key`, and `private_key`. |
+| HK-7 | `log-tool` redacts `tool` and `callId` as well as `arguments` and `result`. |
+| HK-8 | Assigning `__proto__` sets an own property. It does not change `Object.prototype`. |
+| HK-9 | An `additionalProperties` rejection does not include the property name. |
+| WF-2 | Compose has no `changeme`. `POSTGRES_PASSWORD` is required. This Windmill image has no admin-password environment variable. The test logs in once with the image bootstrap password, replaces it, and then runs the flow. |
+| WF-3 | `postgres:16` is pinned by digest. |
+
+## Residual
+
+| ID | Location | What remains |
 | --- | --- | --- |
-| BL-1 | `bootloader/lib/bootloader.js:393` | Staging follows symlinks from the manifest tree. `chmod` and `writeFileSync` then change mode or overwrite the link target outside the manifest directory. The same pattern is at `:403`, `:406`, `:437`, and `:438`. |
-| RT-1 | `runtime/src/messages.js:17` | A prompt that starts with `./` or `../` is read with no directory containment. The bytes are sent to the model. A symlink at that path is followed. |
-| RT-2 | `runtime/src/model.js:74` | The model process is spawned without an `env` of its own, so it inherits the parent environment, including hook secrets. `runtime/src/tools.js:34` does the same for every tool. Stderr is inherited. |
-| HK-1 | `hooks/src/compact.js:25` | `compact` copies tool results and other transcript text through to the model. It does not redact, even when `event.secrets` is present. |
-| HK-2 | `hooks/src/redact.js:131` | Object keys are copied unchanged. A configured secret used as a key is not redacted in tool arguments or in `hooks.log`. |
-| HK-3 | `hooks/src/redact.js:127` | A sensitive key redacts only a string value. Arrays are walked with no owning key, and nested objects are walked under the child key, so `password` or `token` wrapped in an array or object is missed. |
-| HK-4 | `hooks/src/redact.js:16` | The `sk-` pattern requires 20 alphanumerics immediately after `sk-`. Keys such as `sk-proj-` and `sk-ant-` are kept. |
-| WF-1 | `workflow/docker-compose.yml:45` | The Windmill worker bind-mounts the host Docker socket and runs jobs as root. A job can start a privileged container and get root on the host. |
-| WF-2 | `workflow/docker-compose.yml:6` | The Windmill admin password and the Postgres password are the public default `changeme`. `workflow/test/workflow.test.js:185` logs in with that password. Any local client that can open `127.0.0.1:8000` can take the admin workspace and use WF-1. |
-
-## Medium
-
-| ID | Location | Concern |
-| --- | --- | --- |
-| BL-2 | `bootloader/bin/manifold-bootloader:70` | The default output directory is `bootloader/dist/<manifest.name>`. `stage` removes it recursively (`bootloader/lib/bootloader.js:385`) before `name` is checked as a single path segment. An absolute name or `..` can delete another directory. |
-| BL-3 | `bootloader/lib/bootloader.js:218` | Hook integrity hashing skips anything that is not a regular file. Symlinks are still copied into `node_modules/@manifold/hooks`, so a digest can match a tree that contains host links. |
-| RT-3 | `runtime/src/schema.js:7` | Ajv is created with `strict: false` and `validateSchema: false`, and no formats are registered. `format` and unknown keywords do not fail closed. |
-| RT-4 | `runtime/src/loop.js:104` | `before_return` runs after Ajv accepts the candidate, and the hook's `output` is what gets written. There is no second schema check. A hook can also write extra bytes to the process stdout. |
-| RT-5 | `runtime/src/tools.js:17` | The tool path jail is a lexical prefix. It does not resolve symlinks, so a `usage` path can point at a `run` file outside the manifest directory. |
-| HK-5 | `hooks/src/redact.js:3` | The key rule is a short name list. Fields such as `x-api-key`, `secret_key`, `client_secret`, and `aws_secret_access_key` are not covered unless the value matches another pattern. |
-| HK-6 | `hooks/src/redact.js:18` | Assignment matching misses JSON-in-a-string, values that contain whitespace, `Authorization` headers, and secrets that are encoded or changed in case. Configured secrets are matched by case-sensitive split. |
-| HK-7 | `hooks/src/log-tool.js:41` | `tool` and `callId` are copied into the log record. Only `arguments` and `result` are redacted. The model chooses both fields. |
-| WF-3 | `workflow/docker-compose.yml:4` | `postgres:16` is a floating tag. The Windmill image is digest-pinned. The database sits on the same network as the admin API from WF-2. |
-
-## Low
-
-| ID | Location | Concern |
-| --- | --- | --- |
-| BL-4 | `bootloader/lib/bootloader.js:425` | `build-info.json` records the absolute host path of the runtime directory. The Dockerfile copies that file into the image (`:469`). |
-| BL-5 | `bootloader/lib/bootloader.js:467` | The generated image is `FROM node:22-bookworm-slim` with no `USER`. The entrypoint runs as root. |
-| RT-6 | `runtime/src/model.js:75` | Model and tool stdout are concatenated with no size limit and no timeout. If `policy.maxSteps` is omitted, `runtime/src/loop.js:72` leaves it null and the loop does not stop. |
-| HK-8 | `hooks/src/redact.js:131` | Assigning a JSON own property named `__proto__` sets the prototype of the returned object. It does not write `Object.prototype`. |
-| HK-9 | `hooks/src/schema.js:326` | An `additionalProperties` rejection includes the raw property name. The runtime writes that message to stderr. |
+| WF-1 | `workflow/docker-compose.yml` | The worker does not mount the host socket. `workflow/docker-proxy.mjs` accepts only `docker run --rm -i citation-researcher:1.0.0` and rejects privileged mode, host mounts, extra capabilities, command overrides, and other images. That container still runs on the host daemon. A bug in the proxy would expose the host socket, because the proxy container mounts it. |
+| HK-6 | `hooks/src/redact.js` | Assignment text covers `Authorization: Bearer`, whitespace around `=`, and quoted values. Configured secrets are still matched case-sensitively, and encoded values are not decoded. |
+| RT-3 | `runtime/src/schema.js` | Ajv stays `strict: false`, which `docs/swarm/01-contract.md` requires. The bootloader already checks `input` and `output` against the Draft 2020-12 meta-schema. `format` is an annotation in that draft unless a format vocabulary is asserted. |
+| RT-4 | `runtime/src/loop.js` | The second schema check does not stop a hook from writing extra bytes to the process stdout. Hooks are in-process functions. |

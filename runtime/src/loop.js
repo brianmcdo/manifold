@@ -102,6 +102,12 @@ export async function runLoop(ctx) {
     }
     if (hookModule) {
       candidate = runHookGroup("before_return", { arguments: null, candidate, tool() { return null; } }).candidate;
+      if (outputCheck) {
+        const again = outputCheck.check(candidate);
+        if (!again.ok) {
+          throw new RuntimeExit(1, `output schema validation failed: ${again.message}`);
+        }
+      }
     }
     return `${JSON.stringify(candidate)}\n`;
   }

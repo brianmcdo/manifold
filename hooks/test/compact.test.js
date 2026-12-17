@@ -64,13 +64,27 @@ test("returns a copy of a transcript that already fits", () => {
   assert.equal(result.messages[1].content, "What does the compact hook do?");
 });
 
-test("does not redact secrets in the transcript", () => {
+test("redacts secrets in kept content and tool arguments", () => {
   const event = base({
-    messages: [message("user", "file-token-value AKIAIOSFODNN7EXAMPLE")],
+    messages: [
+      message("user", "file-token-value AKIAIOSFODNN7EXAMPLE"),
+      message("assistant", "done", {
+        toolCalls: [{ id: "call_1", name: "search", arguments: { query: "file-token-value" } }]
+      })
+    ],
     secrets: [{ name: "FILE_TOKEN", value: "file-token-value" }]
   });
   const result = run(event);
-  assert.equal(result.messages[0].content, "file-token-value AKIAIOSFODNN7EXAMPLE");
+  assert.equal(result.ok, true);
+  assert.equal(result.messages[0].content, "[REDACTED] [REDACTED]");
+  assert.equal(result.messages[1].content, "done");
+  assert.deepEqual(result.messages[1].toolCalls[0].arguments, { query: "[REDACTED]" });
+
+  const plain = run(base({
+    messages: [message("user", "What does the compact hook do?")],
+    secrets: []
+  }));
+  assert.equal(plain.messages[0].content, "What does the compact hook do?");
 });
 
 test("replaces tool content longer than 2000, including the last message, and keeps 2000", () => {
@@ -181,6 +195,63 @@ test("keeps every system message, the first user message, and the last message",
       ["user", "last"]
     ]
   );
+});
+
+test("drops assistant tool calls together with their tool results", () => {
+  const messages = [message("system", "s"), message("user", "u")];
+  const chunk = "r".repeat(300);
+  let count = 0;
+  while (JSON.stringify(messages).length <= 24000) {
+    const id = `c${count}_0`;
+    messages.push(message("assistant", "", {
+      toolCalls: [{ id, name: "search", arguments: { q: String(count) } }]
+    }));
+    messages.push(message("tool", chunk, { toolCallId: id }));
+    count += 1;
+  }
+  assert.equal(JSON.stringify(messages).length > 24000, true);
+  assert.equal(count > 2, true);
+
+  const result = run(base({ messages }));
+  assert.equal(result.ok, true);
+  assert.equal(result.messages.length < messages.length, true);
+  assert.equal(JSON.stringify(result.messages).length <= 24000, true);
+  assert.equal(result.messages[0].role, "system");
+  assert.equal(result.messages[0].content, "s");
+  assert.equal(result.messages.some((item) => item.role === "user" && item.content === "u"), true);
+
+  const last = result.messages[result.messages.length - 1];
+  assert.equal(last.role, "tool");
+  const callIds = [];
+  const resultIds = [];
+  for (const item of result.messages) {
+    if (item.role === "assistant") {
+      for (const call of item.toolCalls) callIds.push(call.id);
+    }
+    if (item.role === "tool") resultIds.push(item.toolCallId);
+  }
+  for (const id of resultIds) assert.equal(callIds.includes(id), true, id);
+  for (const id of callIds) assert.equal(resultIds.includes(id), true, id);
+  assert.equal(callIds.includes(last.toolCallId), true);
+});
+
+test("keeps the assistant that issued the final tool result when that pair is over the limit", () => {
+  const event = base({
+    messages: [
+      message("system", "s"),
+      message("user", "u"),
+      message("assistant", "A".repeat(24000), {
+        toolCalls: [{ id: "c_last", name: "search", arguments: {} }]
+      }),
+      message("tool", "result", { toolCallId: "c_last" })
+    ]
+  });
+  const result = run(event);
+  assert.equal(result.ok, true);
+  assert.equal(result.messages.length, 4);
+  assert.equal(result.messages[2].toolCalls[0].id, "c_last");
+  assert.equal(result.messages[3].toolCallId, "c_last");
+  assert.equal(JSON.stringify(result.messages).length > 24000, true);
 });
 
 test("returns success when protected messages alone exceed 24000", () => {

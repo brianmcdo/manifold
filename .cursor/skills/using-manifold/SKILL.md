@@ -117,7 +117,7 @@ node registry/bin/manifold-registry install citation-researcher@1.0.0 --out <emp
 
 ## Windmill
 
-`workflow/docker-compose.yml` serves Windmill CE on `127.0.0.1:8000`. The flow path is `f/manifold/citation_researcher`. Its input is `{"question":"<non-empty string>"}` and its result is the parsed stdout. Build and tag `citation-researcher:1.0.0` on the same Docker daemon before expecting the flow to run this repository's agent. A fresh instance logs in as `admin@windmill.dev` / `changeme` in the `admins` workspace. That password and the mounted Docker socket are open findings in `SECURITY.md`.
+`workflow/docker-compose.yml` serves Windmill CE on `127.0.0.1:8000`. Set `POSTGRES_PASSWORD` first; compose has no default. The flow path is `f/manifold/citation_researcher`. Its input is `{"question":"<non-empty string>"}` and its result is the parsed stdout. Build and tag `citation-researcher:1.0.0` on the same Docker daemon before expecting the flow to run this repository's agent. The image seeds `admin@windmill.dev` from a bootstrap password; change it before running a flow. The worker does not mount the host Docker socket. It uses a proxy that accepts only `docker run --rm -i citation-researcher:1.0.0`. The residual risk is in `SECURITY.md`.
 
 ## Exit codes
 

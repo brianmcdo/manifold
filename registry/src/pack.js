@@ -1,9 +1,9 @@
 import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { LIMITS } from "./limits.js";
 import { inspectTarball, packUstar, sriSha512 } from "./tarball.js";
 
-const MAX_BYTES = 20 * 1024 * 1024;
 const BLOCK = 512;
 const AGENT_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const LIBRARY_NAME = /^(@?[A-Za-z0-9_.-]+\/)?[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -289,7 +289,7 @@ export function packDirectory(dir) {
     return failure(3, message);
   }
   if (!Buffer.isBuffer(gzip)) gzip = Buffer.from(gzip);
-  if (gzip.length > MAX_BYTES) return failure(3, "tarball exceeds 20 MiB");
+  if (gzip.length > LIMITS.gzipBytes) return failure(3, "tarball exceeds 20 MiB");
   let integrity;
   try {
     integrity = sriSha512(gzip);
@@ -463,18 +463,18 @@ function assertParents(outReal, segments) {
 
 export function extractTarball(gzip, outDir) {
   const bytes = Buffer.isBuffer(gzip) ? gzip : Buffer.from(gzip);
-  if (bytes.length > MAX_BYTES) return failure(3, "tarball exceeds 20 MiB");
+  if (bytes.length > LIMITS.gzipBytes) return failure(3, "tarball exceeds 20 MiB");
   const checked = checkOutDir(outDir);
   if (!checked.ok) return checked;
   if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return failure(3, "not a gzip tarball");
   let tar;
   try {
-    tar = gunzipSync(bytes, { maxOutputLength: MAX_BYTES });
+    tar = gunzipSync(bytes, { maxOutputLength: LIMITS.gunzipBytes });
   } catch (err) {
-    if (err && err.code === "ERR_BUFFER_TOO_LARGE") return failure(3, "tarball exceeds 20 MiB");
+    if (err && err.code === "ERR_BUFFER_TOO_LARGE") return failure(3, "tarball exceeds 64 MiB");
     return failure(3, "not a gzip tarball");
   }
-  if (tar.length > MAX_BYTES) return failure(3, "tarball exceeds 20 MiB");
+  if (tar.length > LIMITS.gunzipBytes) return failure(3, "tarball exceeds 64 MiB");
   const parsed = parseTar(tar);
   if (!parsed.ok) return parsed;
   const conflict = archiveConflict(parsed.entries);

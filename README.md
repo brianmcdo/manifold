@@ -19,7 +19,7 @@ This repository holds that spec and a minimal path that runs it. The path valida
 | [`registry/`](registry/README.md) | Local package registry. Publish, search, and install agents and libraries. The bootloader does not call it. |
 | [`docs/research/`](docs/research/bootloader.md) | Design notes for each project. |
 | [`docs/swarm/`](docs/swarm/00-brief.md) | Brief, shared contract, and build reports. |
-| [`EXTERNAL-PROJECTS.md`](EXTERNAL-PROJECTS.md) | How the five projects depend on each other. |
+| [`docs/swarm/01-contract.md`](docs/swarm/01-contract.md) | How the five projects depend on each other. |
 
 Sibling folders stand in for registry and git pins. A local build does not publish to npm or GitHub and does not clone a forge. [`registry/`](registry/README.md) is a separate local registry for publishing and installing those packages. The bootloader still copies sibling folders and does not download from it.
 
@@ -99,7 +99,7 @@ docker run --rm -i citation-researcher:1.0.0
 
 The flow path is `f/manifold/citation_researcher`. Its input is `{"question":"<non-empty string>"}`. The flow result is the parsed stdout. The document is [`workflow/f/manifold/citation_researcher.flow/flow.yaml`](workflow/f/manifold/citation_researcher.flow/flow.yaml).
 
-The workflow project does not build the agent. Its test tags a fixture image `citation-researcher:1.0.0` for the run, restores any previous tag, and writes the result to [`workflow/runs/latest.json`](workflow/runs/latest.json). To have the flow run this repository's agent, build and tag `citation-researcher:1.0.0` on the same Docker daemon first. A fresh Windmill instance logs in as `admin@windmill.dev` / `changeme` in the `admins` workspace. Details are in [`workflow/README.md`](workflow/README.md) and [`docs/research/workflow.md`](docs/research/workflow.md).
+The workflow project does not build the agent. Its test tags a fixture image `citation-researcher:1.0.0` for the run, restores any previous tag, and writes the result to [`workflow/runs/latest.json`](workflow/runs/latest.json). To have the flow run this repository's agent, build and tag `citation-researcher:1.0.0` on the same Docker daemon first. Set `POSTGRES_PASSWORD` before `docker compose up`. The image seeds `admin@windmill.dev` from a bootstrap password; change it before running a flow. The worker does not mount the host Docker socket. It uses a proxy that accepts only `docker run --rm -i citation-researcher:1.0.0`. Details are in [`workflow/README.md`](workflow/README.md).
 
 ## How a run works
 
@@ -201,7 +201,7 @@ There are no positional arguments. Paths resolve from the process cwd.
 
 `image` is `null` and `env` is `{}` when no image was tagged and `fixtures/fake-model` was not copied. `env.MANIFOLD_MODEL_CMD` is the absolute path inside `out` when that fixture was copied.
 
-The Dockerfile is `FROM node:22-bookworm-slim`, `WORKDIR /app`, `ENV NODE_PATH=/app/node_modules`, `ENTRYPOINT ["/app/bin/manifold"]`, `CMD ["--manifest", "manifest.json"]`. When `fixtures/fake-model` exists, it also sets `ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model`.
+The Dockerfile is `FROM node:22-bookworm-slim`, `WORKDIR /app`, `ENV NODE_PATH=/app/node_modules`, `USER node`, `ENTRYPOINT ["/app/bin/manifold"]`, `CMD ["--manifest", "manifest.json"]`. It copies each staged tool directory and a `./` prompt file. When `fixtures/fake-model` exists, it also sets `ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model`.
 
 `build` exits 4 for a prompt path that starts with `../`, a runtime pin other than the `manifold/runtime` git stand-in, any `model.providerTools` entry, any `agents` entry, any `config` entry, a hook package other than npm `@manifold/hooks@1.0.0`, a `@manifold/hooks` tree that declares dependencies, and any tool that is not a local `usage` file (`./…`). Skills, package tools, and MCP servers are in the schema. This bootloader refuses to install them. `validate` still accepts those manifests.
 
@@ -280,7 +280,13 @@ This folder has no `build/` directory. The build directory is `bootloader/dist/c
 
 ## Tests
 
-Tests use `node --test`. The harness, bootloader, hooks, and citation-researcher suites do not open a network connection and do not call a model provider. The workflow suite needs a Docker daemon. When `docker info` fails, that test skips.
+From the repository root, `npm test` runs the offline suites. Tests use `node --test`. The harness, bootloader, hooks, and citation-researcher suites do not open a network connection and do not call a model provider.
+
+```sh
+npm test
+```
+
+That command runs, in order:
 
 ```sh
 npm test --prefix runtime
@@ -288,10 +294,12 @@ node --test bootloader/test/*.test.js
 npm test --prefix hooks
 npm test --prefix citation-researcher
 node --test citation-researcher/test/golden.test.js
-npm test --prefix workflow
+npm test --prefix registry
 ```
 
 `citation-researcher`'s `npm test` covers the manifest, the tool, and the fake model. The golden test is separate: it builds with `--engine dir` and runs the harness on the golden question. The bootloader package has no `test` script. Invoke `node --test` on its files as above.
+
+`npm run test:workflow` runs `npm test --prefix workflow`. That suite needs a Docker daemon. When `docker info` fails, that test skips. It is not part of `npm test`.
 
 ## Further reading
 

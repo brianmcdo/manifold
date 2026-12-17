@@ -1,9 +1,9 @@
 {
   "services": {
     "db": {
-      "image": "postgres:16",
+      "image": "postgres@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811",
       "environment": {
-        "POSTGRES_PASSWORD": "changeme",
+        "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}",
         "POSTGRES_DB": "windmill"
       },
       "volumes": [
@@ -19,13 +19,25 @@
         "retries": 20
       }
     },
+    "docker_proxy": {
+      "image": "ghcr.io/windmill-labs/windmill@sha256:494a922f17f278028def5cd73380732522aa9aa20118a7a4536738ca56f7ab34",
+      "command": [
+        "node",
+        "/docker-proxy.mjs"
+      ],
+      "volumes": [
+        "./docker-proxy.mjs:/docker-proxy.mjs:ro",
+        "/var/run/docker.sock:/host/docker.sock",
+        "filtered_docker:/shared"
+      ]
+    },
     "windmill_server": {
       "image": "ghcr.io/windmill-labs/windmill@sha256:494a922f17f278028def5cd73380732522aa9aa20118a7a4536738ca56f7ab34",
       "ports": [
         "127.0.0.1:8000:8000"
       ],
       "environment": {
-        "DATABASE_URL": "postgres://postgres:changeme@db/windmill?sslmode=disable",
+        "DATABASE_URL": "postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db/windmill?sslmode=disable",
         "MODE": "server"
       },
       "depends_on": {
@@ -36,19 +48,30 @@
     },
     "windmill_worker": {
       "image": "ghcr.io/windmill-labs/windmill@sha256:494a922f17f278028def5cd73380732522aa9aa20118a7a4536738ca56f7ab34",
+      "command": [
+        "bash",
+        "-c",
+        "for i in $(seq 1 100); do if [ -S /shared/docker.sock ]; then ln -sfn /shared/docker.sock /var/run/docker.sock && exec windmill; fi; sleep 0.1; done; echo \"filtered docker socket was not created\" >&2; exit 1"
+      ],
       "environment": {
         "MODE": "worker",
         "WORKER_GROUP": "default",
-        "DATABASE_URL": "postgres://postgres:changeme@db/windmill?sslmode=disable"
+        "DATABASE_URL": "postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db/windmill?sslmode=disable"
       },
       "volumes": [
-        "/var/run/docker.sock:/var/run/docker.sock"
+        "filtered_docker:/shared"
       ],
       "depends_on": {
         "db": {
           "condition": "service_healthy"
+        },
+        "docker_proxy": {
+          "condition": "service_started"
         }
       }
     }
+  },
+  "volumes": {
+    "filtered_docker": {}
   }
 }

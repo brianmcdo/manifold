@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { LIMITS } from "./limits.js";
 
 const COMMANDS = {
   serve: { flags: new Set(["data", "host", "port"]), maxPositionals: 0 },
@@ -499,7 +500,7 @@ async function installCommand(ctx, flags, positionals) {
   const contentType = byteCall.response.headers.get("content-type") ?? "";
   if (!contentType.startsWith("application/gzip")) return failure(1, `HTTP ${byteCall.response.status}`);
   const gzip = Buffer.from(await byteCall.response.arrayBuffer());
-  if (gzip.length > 20 * 1024 * 1024) return failure(3, "tarball exceeds 20 MiB");
+  if (gzip.length > LIMITS.gzipBytes) return failure(3, "tarball exceeds 20 MiB");
   if (!integrityMatches(gzip, document.dist.integrity)) return failure(1, "integrity mismatch");
   let extractTarball;
   try {

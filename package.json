@@ -1,0 +1,11 @@
+{
+  "name": "manifold",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "npm test --prefix runtime && node --test bootloader/test/*.test.js && npm test --prefix hooks && npm test --prefix citation-researcher && node --test citation-researcher/test/golden.test.js && npm test --prefix registry",
+    "test:workflow": "npm test --prefix workflow"
+  }
+}

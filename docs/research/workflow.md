@@ -21,7 +21,7 @@ payload=$(jq -nc --arg question "$question" '{question:$question}')
 printf '%s' "$payload" | docker run --rm -i citation-researcher:1.0.0 > ./result.json
 ```
 
-`docker run` has no command after the image name, so the image's `ENTRYPOINT` and `CMD` run as the bootloader built them. The worker's Docker client uses the host daemon through `/var/run/docker.sock`, so the tag `citation-researcher:1.0.0` is the tag on that daemon.
+`docker run` has no command after the image name, so the image's `ENTRYPOINT` and `CMD` run as the bootloader built them. The worker's Docker client talks to a proxy, not the host socket. The proxy accepts only `docker run --rm -i citation-researcher:1.0.0`. The tag is still the tag on the host daemon, because the allowed container runs there.
 
 Windmill treats a non-empty `./result.json` in the job directory as the step's JSON result. That file is on the worker, filled by the redirect above. It is the flow result. The sync run API returns that object, and the test copies the response to `workflow/runs/latest.json`.
 
@@ -46,7 +46,7 @@ The stack is Postgres plus one Windmill server and one Windmill worker, the imag
 Why this meets the bar:
 
 - The flow file is the caller. Its input schema is the question. Its one step is the `docker run` above. Its return value is the JSON object.
-- A test needs no Windmill Cloud account. A fresh instance logs in as `admin@windmill.dev` / `changeme` in the `admins` workspace until someone replaces that account. `POST /api/auth/login` returns the session token as plaintext, and the same value is set as a `token` cookie (OpenAPI `login`).
+- A test needs no Windmill Cloud account. A fresh instance logs in as `admin@windmill.dev` with the bootstrap password compiled into the image, in the `admins` workspace, until that password is replaced. `POST /api/auth/login` returns the session token as plaintext, and the same value is set as a `token` cookie (OpenAPI `login`).
 - The worker image already copies `/usr/local/bin/docker` from `docker:29-dind` and installs `jq`. The step does not need a custom worker image.
 - `docker run` with no command override starts the image the bootloader tagged on the host. Crane is not involved, so the image does not have to be in a registry.
 
@@ -89,7 +89,7 @@ The caller is ordinary bash on the worker, using the Docker client and `./result
 
 The `f` in the URL appears twice on purpose. The route is `/jobs/run_wait_result/f/{path}` (`runWaitResultFlowByPath`). The flow's own path is `f/manifold/citation_researcher`.
 
-Login body: `{"email":"admin@windmill.dev","password":"changeme"}`. The response body is the token text, not a JSON object. Liveness, with or without a token, is `GET /api/version` (200).
+The image's first login is `admin@windmill.dev` with the bootstrap password compiled into the image. There is no environment variable for it. The test logs in once with that password, replaces it with `POST /api/users/setpassword`, and uses the new password after that. The response body is the token text, not a JSON object. Liveness, with or without a token, is `GET /api/version` (200). Compose does not set that password. `POSTGRES_PASSWORD` is required and has no default.
 
 Create the folder, then the flow:
 
@@ -170,7 +170,8 @@ Implementation creates only these:
 
 | File | Role |
 | --- | --- |
-| `workflow/docker-compose.yml` | Postgres 16, Windmill server, one Windmill worker. Server port `127.0.0.1:8000:8000`. Worker environment `MODE=worker`, `WORKER_GROUP=default`, `DATABASE_URL=postgres://postgres:changeme@db/windmill?sslmode=disable`. Worker volume `/var/run/docker.sock:/var/run/docker.sock`. Image `ghcr.io/windmill-labs/windmill:main` for server and worker. Pin the digest that the test actually ran. Database volume is ephemeral. |
+| `workflow/docker-compose.yml` | Postgres 16 pinned by digest, Windmill server, one Windmill worker, and a Docker proxy. Server port `127.0.0.1:8000:8000`. `POSTGRES_PASSWORD` is required. The worker does not mount the host Docker socket. Image `ghcr.io/windmill-labs/windmill` pinned by digest for the server, the worker, and the proxy. Database volume is ephemeral. |
+| `workflow/docker-proxy.mjs` | Accepts only `docker run --rm -i citation-researcher:1.0.0`. Rejects privileged mode, host mounts, extra capabilities, and other images. |
 | `workflow/f/manifold/citation_researcher.flow/flow.yaml` | The flow document in section 4, encoded as JSON so a test can load it with the standard library. JSON is valid YAML, which is the format Windmill stores for this path. |
 
 `workflow/runs/latest.json` is test output, not a source file. No second workflow, no n8n export, no wrapper shell as the caller.
@@ -206,7 +207,8 @@ done
 
 token=$(curl -sf -X POST http://127.0.0.1:8000/api/auth/login \
   -H 'content-type: application/json' \
-  -d '{"email":"admin@windmill.dev","password":"changeme"}')
+  -d '{"email":"admin@windmill.dev","password":"<image bootstrap password>"}')
+# Replace that password with POST /api/users/setpassword before running a flow.
 
 curl -sf -X POST http://127.0.0.1:8000/api/w/admins/folders/create \
   -H "authorization: Bearer $token" \
@@ -304,7 +306,7 @@ These are the assumptions that disagree with this caller:
 
 ## 8. Risks
 
-- The worker has the host Docker socket and the image runs as root (the upstream `Dockerfile` final stage sets no `USER`). Any flow in this instance can start host containers. The compose file publishes Windmill only on `127.0.0.1`, and the default password is the upstream test login. This compose is a local example, not a shared server.
+- The worker does not mount the host Docker socket. A proxy allows only `docker run --rm -i citation-researcher:1.0.0`, and that container still runs on the host daemon. A bug in the proxy would expose the host socket. The compose file publishes Windmill only on `127.0.0.1`. Replace the image bootstrap password before use. This compose is a local example, not a shared server.
 - `ghcr.io/windmill-labs/windmill:main` moves. The implementation records the digest it tested. The OpenAPI used here is `1.908.1`.
 - The sync run can return HTTP 200 for a failed job. The test compares the body to the fixture object.
 - The fixture and the real image share one tag. The test must put the previous image id back. A reader who interrupts the test can leave the fixture under `citation-researcher:1.0.0`.

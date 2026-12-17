@@ -165,15 +165,215 @@ function nonEmpty(value) {
     && Object.keys(value).length > 0;
 }
 
+const KEBAB_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
 function inside(root, target) {
   const rel = path.relative(root, target);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
-function copyTree(src, dest, skipDirNames) {
+function isFilesystemRoot(dir) {
+  return path.resolve(dir) === path.parse(path.resolve(dir)).root;
+}
+
+function assertKebabName(name) {
+  if (typeof name !== "string" || !KEBAB_NAME.test(name)) {
+    return { ok: false, code: 2, message: "manifest name must be kebab-case" };
+  }
+  return null;
+}
+
+function assertSafeOutDir(outDir, repo) {
+  const resolved = path.resolve(outDir);
+  const repoResolved = path.resolve(repo);
+  if (isFilesystemRoot(resolved) || resolved === repoResolved) {
+    return { ok: false, code: 2, message: "refusing to delete output directory" };
+  }
+  let realOut = null;
+  try {
+    if (fs.existsSync(resolved)) realOut = fs.realpathSync(resolved);
+  } catch {
+    return { ok: false, code: 2, message: "refusing to delete output directory" };
+  }
+  if (realOut === null) return null;
+  let realRepo;
+  try {
+    realRepo = fs.realpathSync(repoResolved);
+  } catch {
+    return { ok: false, code: 2, message: "repo root not found" };
+  }
+  if (isFilesystemRoot(realOut) || realOut === realRepo) {
+    return { ok: false, code: 2, message: "refusing to delete output directory" };
+  }
+  return null;
+}
+
+function symlinkPathError(root, target, label) {
+  const rel = path.relative(root, target);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    return { ok: false, code: 2, message: `symlink in ${label}: ${rel}` };
+  }
+  let current = root;
+  for (const part of rel.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let st;
+    try {
+      st = fs.lstatSync(current);
+    } catch {
+      return { ok: false, code: 2, message: `unreadable path: ${rel}` };
+    }
+    if (st.isSymbolicLink()) {
+      const shown = path.relative(root, current).split(path.sep).join("/");
+      return { ok: false, code: 2, message: `symlink in ${label}: ${shown}` };
+    }
+  }
+  return null;
+}
+
+function findSymlink(root, skipDirNames = []) {
+  let st;
+  try {
+    st = fs.lstatSync(root);
+  } catch {
+    return { error: { ok: false, code: 2, message: `unreadable path: ${root}` } };
+  }
+  if (st.isSymbolicLink()) return { link: root };
+  if (!st.isDirectory()) return { link: null };
+  const pending = [root];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return { error: { ok: false, code: 2, message: `unreadable path: ${current}` } };
+    }
+    for (const entry of entries) {
+      if (skipDirNames.includes(entry.name)) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isSymbolicLink()) return { link: full };
+      if (entry.isDirectory()) pending.push(full);
+    }
+  }
+  return { link: null };
+}
+
+function symlinkTreeError(root, label, skipDirNames = []) {
+  const found = findSymlink(root, skipDirNames);
+  if (found.error) return found.error;
+  if (!found.link) return null;
+  const rel = path.relative(root, found.link);
+  const shown = rel ? rel.split(path.sep).join("/") : path.basename(root);
+  return { ok: false, code: 2, message: `symlink in ${label}: ${shown}` };
+}
+
+function runtimeBinSymlinkError(runtimeDir, outDir) {
+  const bin = path.join(runtimeDir, "bin", "manifold");
+  let st;
+  try {
+    st = fs.lstatSync(bin);
+  } catch {
+    return null;
+  }
+  if (!st.isSymbolicLink()) return null;
+  const stagedRoot = path.resolve(outDir, "runtime");
+  const stagedBin = path.join(stagedRoot, "bin", "manifold");
+  let link;
+  try {
+    link = fs.readlinkSync(bin);
+  } catch {
+    return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+  }
+  if (!inside(stagedRoot, path.resolve(path.dirname(stagedBin), link))) {
+    return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+  }
+  let real;
+  let root;
+  try {
+    real = fs.realpathSync(bin);
+    root = fs.realpathSync(runtimeDir);
+  } catch {
+    return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+  }
+  if (!inside(root, real)) {
+    return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+  }
+  return null;
+}
+
+function chmodRegularIfPresent(file) {
+  let st;
+  try {
+    st = fs.lstatSync(file);
+  } catch (err) {
+    if (err.code === "ENOENT") return { ok: true };
+    return { ok: false, code: 2, message: `unreadable path: ${file}` };
+  }
+  if (st.isSymbolicLink()) {
+    return { ok: false, code: 2, message: `refusing to chmod symlink: ${file}` };
+  }
+  if (st.isFile()) fs.chmodSync(file, 0o755);
+  return { ok: true };
+}
+
+function chmodRuntimeBin(runtimeDest) {
+  const bin = path.join(runtimeDest, "bin", "manifold");
+  let st;
+  try {
+    st = fs.lstatSync(bin);
+  } catch {
+    return { ok: false, code: 3, message: "runtime/bin/manifold not found" };
+  }
+  if (st.isSymbolicLink()) {
+    let real;
+    let root;
+    try {
+      real = fs.realpathSync(bin);
+      root = fs.realpathSync(runtimeDest);
+    } catch {
+      return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+    }
+    if (!inside(root, real)) {
+      return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+    }
+    const target = fs.lstatSync(real);
+    if (!target.isFile()) {
+      return { ok: false, code: 2, message: "symlink in runtime/bin/manifold escapes the runtime directory" };
+    }
+    fs.chmodSync(real, 0o755);
+    return { ok: true };
+  }
+  if (!st.isFile()) {
+    return { ok: false, code: 2, message: "runtime/bin/manifold not found" };
+  }
+  fs.chmodSync(bin, 0o755);
+  return { ok: true };
+}
+
+function stagedCopyPaths(tools, promptPlan) {
+  const paths = [];
+  const seen = new Set();
+  for (const tool of tools) {
+    const top = tool.relDir.split(path.sep).filter(Boolean)[0];
+    if (!top || seen.has(top)) continue;
+    seen.add(top);
+    paths.push(top.split(path.sep).join("/"));
+  }
+  if (promptPlan.copy) {
+    const rel = promptPlan.rel.split(path.sep).join("/");
+    if (rel && !seen.has(rel)) {
+      seen.add(rel);
+      paths.push(rel);
+    }
+  }
+  return paths;
+}
+
+function copyTree(src, dest, skipDirNames, verbatimSymlinks = false) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.cpSync(src, dest, {
     recursive: true,
+    verbatimSymlinks,
     filter(source) {
       const rel = path.relative(src, source);
       if (!rel) return true;
@@ -187,7 +387,33 @@ function resolveInside(root, requestPath, label) {
   if (!inside(root, abs)) {
     return { ok: false, code: 2, message: `${label} path escapes the manifest directory: ${requestPath}` };
   }
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+  const rel = path.relative(root, abs);
+  let current = root;
+  for (const part of rel.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let st;
+    try {
+      st = fs.lstatSync(current);
+    } catch (err) {
+      if (err.code === "ENOENT") {
+        return { ok: false, code: 3, message: `${label} file not found: ${requestPath}` };
+      }
+      return { ok: false, code: 2, message: `unreadable path: ${requestPath}` };
+    }
+    if (st.isSymbolicLink()) {
+      return { ok: false, code: 2, message: `symlink in ${label}: ${requestPath}` };
+    }
+  }
+  let finalStat;
+  try {
+    finalStat = fs.lstatSync(abs);
+  } catch (err) {
+    if (err.code === "ENOENT") {
+      return { ok: false, code: 3, message: `${label} file not found: ${requestPath}` };
+    }
+    return { ok: false, code: 2, message: `unreadable path: ${requestPath}` };
+  }
+  if (!finalStat.isFile()) {
     return { ok: false, code: 3, message: `${label} file not found: ${requestPath}` };
   }
   let real;
@@ -361,8 +587,47 @@ export function stage(options) {
   const promptPlan = planPrompt(manifest, manifestDir);
   if (!promptPlan.ok) return promptPlan;
 
+  const nameError = assertKebabName(manifest.name);
+  if (nameError) return nameError;
+  const outError = assertSafeOutDir(outDir, repo);
+  if (outError) return outError;
+
+  for (const tool of toolPlan.tools) {
+    const pathError = symlinkPathError(manifestDir, tool.srcDir, "tool directory");
+    if (pathError) return pathError;
+    const treeError = symlinkTreeError(tool.srcDir, "tool directory");
+    if (treeError) return treeError;
+  }
+  if (promptPlan.copy) {
+    const pathError = symlinkPathError(manifestDir, promptPlan.src, "prompt file");
+    if (pathError) return pathError;
+  }
+
+  const fixturesSrc = path.join(manifestDir, "fixtures");
+  let fixturesStat = null;
+  try {
+    fixturesStat = fs.lstatSync(fixturesSrc);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      return { ok: false, code: 2, message: "unreadable path: fixtures" };
+    }
+  }
+  if (fixturesStat?.isSymbolicLink()) {
+    return { ok: false, code: 2, message: "symlink in fixtures: fixtures" };
+  }
+  const hasFixtures = Boolean(fixturesStat?.isDirectory());
+  if (hasFixtures) {
+    const treeError = symlinkTreeError(fixturesSrc, "fixtures");
+    if (treeError) return treeError;
+  }
+
+  const runtimeLink = runtimeBinSymlinkError(runtime.dir, outDir);
+  if (runtimeLink) return runtimeLink;
+
   let packages = [];
   if (hooks.copy) {
+    const treeError = symlinkTreeError(hooksDir, "hooks", [".git", "node_modules"]);
+    if (treeError) return treeError;
     const digest = localDigest(hooksDir);
     for (const hook of manifest.hooks) {
       if (hook.package.integrity !== undefined && hook.package.integrity !== digest) {
@@ -379,9 +644,6 @@ export function stage(options) {
     }];
   }
 
-  const fixturesSrc = path.join(manifestDir, "fixtures");
-  const hasFixtures = fs.existsSync(fixturesSrc) && fs.statSync(fixturesSrc).isDirectory();
-
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "manifest.json"), manifestFile.bytes);
@@ -389,21 +651,26 @@ export function stage(options) {
   for (const tool of toolPlan.tools) {
     const destDir = path.join(outDir, tool.relDir);
     copyTree(tool.srcDir, destDir, []);
-    const runFile = path.join(destDir, "run");
-    if (fs.existsSync(runFile) && fs.statSync(runFile).isFile()) fs.chmodSync(runFile, 0o755);
+    const chmodRun = chmodRegularIfPresent(path.join(destDir, "run"));
+    if (!chmodRun.ok) return chmodRun;
   }
   if (promptPlan.copy) {
     const dest = path.join(outDir, promptPlan.rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const promptStat = fs.lstatSync(promptPlan.src);
+    if (promptStat.isSymbolicLink()) {
+      return { ok: false, code: 2, message: `symlink in prompt file: ${promptPlan.rel}` };
+    }
     fs.copyFileSync(promptPlan.src, dest);
   }
   if (hasFixtures) {
     copyTree(fixturesSrc, path.join(outDir, "fixtures"), []);
-    const fakeDest = path.join(outDir, "fixtures", "fake-model");
-    if (fs.existsSync(fakeDest)) fs.chmodSync(fakeDest, 0o755);
+    const chmodFake = chmodRegularIfPresent(path.join(outDir, "fixtures", "fake-model"));
+    if (!chmodFake.ok) return chmodFake;
   }
-  copyTree(runtime.dir, path.join(outDir, "runtime"), [".git"]);
-  fs.chmodSync(path.join(outDir, "runtime", "bin", "manifold"), 0o755);
+  copyTree(runtime.dir, path.join(outDir, "runtime"), [".git"], true);
+  const chmodBin = chmodRuntimeBin(path.join(outDir, "runtime"));
+  if (!chmodBin.ok) return chmodBin;
   if (hooks.copy) {
     copyTree(
       hooksDir,
@@ -412,9 +679,20 @@ export function stage(options) {
     );
   }
 
-  const hasFakeModel = fs.existsSync(path.join(outDir, "fixtures", "fake-model"));
+  let hasFakeModel = false;
+  try {
+    hasFakeModel = fs.lstatSync(path.join(outDir, "fixtures", "fake-model")).isFile();
+  } catch {
+    hasFakeModel = false;
+  }
   const hasTools = toolPlan.tools.length > 0;
   const hasNodeModules = hooks.copy;
+  const copyPaths = stagedCopyPaths(toolPlan.tools, promptPlan);
+  for (const rel of copyPaths) {
+    if (!/^[A-Za-z0-9._@-]+(?:\/[A-Za-z0-9._@-]+)*$/.test(rel)) {
+      return { ok: false, code: 2, message: `staged path is not safe to copy: ${rel}` };
+    }
+  }
   const bootloaderPkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const buildInfo = {
     bootloader: bootloaderPkg.version,
@@ -422,7 +700,7 @@ export function stage(options) {
     version: manifest.version,
     runtime: {
       kind: runtime.kind,
-      path: runtime.dir,
+      path: "runtime",
       command: runtime.command,
       args: runtime.args,
     },
@@ -434,13 +712,25 @@ export function stage(options) {
   const env = {};
   if (hasFakeModel) env.MANIFOLD_MODEL_CMD = path.join(outDir, "fixtures", "fake-model");
   fs.mkdirSync(path.join(outDir, "bin"), { recursive: true });
-  fs.writeFileSync(path.join(outDir, "bin", "manifold"), wrapperScript());
-  fs.chmodSync(path.join(outDir, "bin", "manifold"), 0o755);
+  const wrapperPath = path.join(outDir, "bin", "manifold");
+  let wrapperStat = null;
+  try {
+    wrapperStat = fs.lstatSync(wrapperPath);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      return { ok: false, code: 2, message: `unreadable path: ${wrapperPath}` };
+    }
+  }
+  if (wrapperStat?.isSymbolicLink()) {
+    return { ok: false, code: 2, message: "refusing to chmod symlink: bin/manifold" };
+  }
+  fs.writeFileSync(wrapperPath, wrapperScript());
+  fs.chmodSync(wrapperPath, 0o755);
   fs.writeFileSync(
     path.join(outDir, "Dockerfile"),
-    dockerfile({ hasNodeModules, hasTools, hasFixtures, hasFakeModel }),
+    dockerfile({ hasNodeModules, hasFixtures, hasFakeModel, copyPaths }),
   );
-  return { ok: true, buildInfo, env, hasTools, hasFixtures, hasFakeModel, hasNodeModules };
+  return { ok: true, buildInfo, env, hasTools, hasFixtures, hasFakeModel, hasNodeModules, copyPaths };
 }
 
 export function wrapperScript() {
@@ -462,7 +752,7 @@ export function wrapperScript() {
   ].join("\n");
 }
 
-export function dockerfile({ hasNodeModules, hasTools, hasFixtures, hasFakeModel }) {
+export function dockerfile({ hasNodeModules, hasFixtures, hasFakeModel, copyPaths = [] }) {
   const lines = [
     "FROM node:22-bookworm-slim",
     "WORKDIR /app",
@@ -471,10 +761,20 @@ export function dockerfile({ hasNodeModules, hasTools, hasFixtures, hasFakeModel
     "COPY runtime /app/runtime",
   ];
   if (hasNodeModules) lines.push("COPY node_modules /app/node_modules");
-  if (hasTools) lines.push("COPY tools /app/tools");
+  const reserved = new Set(["manifest.json", "build-info.json", "bin", "runtime", "Dockerfile"]);
+  if (hasNodeModules) reserved.add("node_modules");
+  if (hasFixtures) reserved.add("fixtures");
+  for (const rel of copyPaths) {
+    const normalized = String(rel).split(path.sep).join("/");
+    if (!normalized || normalized === "." || normalized.startsWith("/") || normalized.startsWith("../")) continue;
+    if (reserved.has(normalized)) continue;
+    const line = `COPY ${normalized} /app/${normalized}`;
+    if (!lines.includes(line)) lines.push(line);
+  }
   if (hasFixtures) lines.push("COPY fixtures /app/fixtures");
   lines.push("ENV NODE_PATH=/app/node_modules");
   if (hasFakeModel) lines.push("ENV MANIFOLD_MODEL_CMD=/app/fixtures/fake-model");
+  lines.push("USER node");
   lines.push('ENTRYPOINT ["/app/bin/manifold"]');
   lines.push('CMD ["--manifest", "manifest.json"]');
   return `${lines.join("\n")}\n`;

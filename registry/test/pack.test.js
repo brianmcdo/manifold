@@ -408,6 +408,29 @@ test("extract refuses a file that is also a parent and leaves --out missing", ()
   assert.equal(existsSync(out), false);
 });
 
+test("extract accepts a gzip under 20 MiB whose tar exceeds 20 MiB", () => {
+  const uncompressed = 30 * 1024 * 1024;
+  const zeros = Buffer.alloc(uncompressed);
+  const pkg = Buffer.from(`${JSON.stringify({ name: "wide-lib", version: "1.0.0" })}\n`);
+  const gzip = packUstar([
+    { name: "package.json", bytes: pkg },
+    { name: "zeros.bin", bytes: zeros }
+  ]);
+  assert.ok(gzip.length < 1024 * 1024, `compressed ${gzip.length}`);
+  assert.ok(gzip.length < 20 * 1024 * 1024);
+  const out = join(tempDir(), "out");
+  const extracted = extractTarball(gzip, out);
+  assert.equal(extracted.ok, true, extracted.message);
+  assert.equal(readFileSync(join(out, "package.json")).equals(pkg), true);
+  const written = readFileSync(join(out, "zeros.bin"));
+  assert.equal(written.length, uncompressed);
+  assert.equal(written.equals(zeros), true);
+  const rejected = extractTarball(Buffer.alloc(20 * 1024 * 1024 + 1), join(tempDir(), "big"));
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, 3);
+  assert.equal(rejected.message, "tarball exceeds 20 MiB");
+});
+
 test("extract rejects a bad checksum and a gzip larger than 20 MiB", () => {
   const parent = tempDir();
   const good = gzipEntries([{ name: "README.md", typeflag: 0x30, bytes: Buffer.from("hi\n") }]);

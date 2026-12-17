@@ -1,6 +1,6 @@
 import { LIMITS, REDACTED } from "./constants.js";
 
-const SENSITIVE_KEY = /^(api[_-]?key|secret|token|password|passwd|pwd|authorization|access[_-]?token|refresh[_-]?token)$/i;
+const SENSITIVE_KEY = /^(?:api[_-]?key|x[-_]api[-_]key|secret(?:[_-]key)?|token|password|passwd|pwd|authorization|access[_-]?token|refresh[_-]?token|client[_-]secret|aws[_-]secret[_-]access[_-]key|private[_-]key)$/i;
 
 const MARK = Object.freeze({ redacted: true });
 
@@ -13,9 +13,9 @@ function freshPatterns() {
     /ghp_[A-Za-z0-9]{36}/g,
     /github_pat_[A-Za-z0-9_]{20,}/g,
     /xox[baprs]-[A-Za-z0-9-]{10,}/g,
-    /sk-[A-Za-z0-9]{20,}/g,
+    /sk-[A-Za-z0-9_-]{20,}/g,
     /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-    /(?:api[_-]?key|secret|token|password|passwd|pwd)\s*[:=]\s*\S+/gi
+    /["']?(?:x[-_]api[-_]key|aws[_-]secret[_-]access[_-]key|private[_-]key|client[_-]secret|access[_-]?token|refresh[_-]?token|api[_-]?key|secret(?:[_-]key)?|authorization|password|passwd|pwd|token)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|\S+)/gi
   ];
 }
 
@@ -117,18 +117,36 @@ export function redactValue(value, secrets) {
 }
 
 /**
+ * Own-property assignment. A key named `__proto__` must not change the prototype.
+ * @param {object} target
+ * @param {string} key
+ * @param {unknown} value
+ */
+function assignOwn(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  });
+}
+
+/**
  * @param {unknown} value
  * @param {string | null} key
  * @param {string[]} secretValues
  * @returns {unknown}
  */
 function walk(value, key, secretValues) {
+  if (typeof key === "string" && SENSITIVE_KEY.test(key)) return REDACTED;
   if (typeof value === "string") return redactString(value, key, secretValues);
   if (Array.isArray(value)) return value.map((item) => walk(item, null, secretValues));
   if (value !== null && typeof value === "object") {
     const out = {};
     for (const [childKey, childValue] of Object.entries(value)) {
-      out[childKey] = walk(childValue, childKey, secretValues);
+      const safeKey = secretValues.includes(childKey) ? REDACTED : childKey;
+      if (Object.hasOwn(out, safeKey)) continue;
+      assignOwn(out, safeKey, walk(childValue, childKey, secretValues));
     }
     return out;
   }

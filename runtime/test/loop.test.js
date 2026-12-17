@@ -97,7 +97,13 @@ function runCli(dir, args, { input = "", env = {} } = {}) {
 }
 
 function cli(dir, input, env = {}, args = ["--manifest", "manifest.json", "--model-cmd", scriptedModel]) {
-  return runCli(dir, args, { input, env: { MANIFOLD_MODEL_LOG: path.join(dir, "model.log"), ...env } });
+  const spawnEnv = { ...env };
+  if (Object.prototype.hasOwnProperty.call(spawnEnv, "MANIFOLD_FAKE_STEPS")) {
+    fs.writeFileSync(path.join(dir, "fake-steps.json"), spawnEnv.MANIFOLD_FAKE_STEPS);
+    delete spawnEnv.MANIFOLD_FAKE_STEPS;
+  }
+  delete spawnEnv.MANIFOLD_MODEL_LOG;
+  return runCli(dir, args, { input, env: spawnEnv });
 }
 
 function readLog(dir) {
@@ -275,9 +281,8 @@ test("before_tool arguments are what run reads", async () => {
     tools: { echo: { description: "Echo.", usage: "./tools/echo/README.md", progress: "query" } }
   });
   await withDir(manifest, { hooks: true, echo: true }, async (dir) => {
-    const echoLog = path.join(dir, "echo.log");
+    const echoLog = path.join(dir, "tools", "echo", "echo.log");
     await cli(dir, "{\"question\":\"q\"}", {
-      ECHO_LOG: echoLog,
       HOOK_SCRIPT: JSON.stringify([
         null,
         {
@@ -300,7 +305,7 @@ test("before_tool arguments are what run reads", async () => {
     const logged = JSON.parse(fs.readFileSync(echoLog, "utf8"));
     assert.deepEqual(logged.stdin, { query: "replaced" });
     assert.deepEqual(logged.argv, []);
-    assert.equal(logged.cwd, path.join(dir, "tools", "echo"));
+    assert.equal(fs.realpathSync(logged.cwd), fs.realpathSync(path.join(dir, "tools", "echo")));
   });
 });
 
@@ -310,9 +315,8 @@ test("before_tool ok false does not spawn the tool", async () => {
     tools: { echo: { description: "Echo.", usage: "./tools/echo/README.md" } }
   });
   await withDir(manifest, { hooks: true, echo: true }, async (dir) => {
-    const echoLog = path.join(dir, "echo.log");
+    const echoLog = path.join(dir, "tools", "echo", "echo.log");
     const result = await cli(dir, "{\"question\":\"q\"}", {
-      ECHO_LOG: echoLog,
       HOOK_LOG: path.join(dir, "events.log"),
       HOOK_SCRIPT: JSON.stringify([
         null,
@@ -519,6 +523,55 @@ test("absent input is omitted when there is no input schema", async () => {
       { role: "system", content: "First goal.\nSecond goal." },
       { role: "system", content: "Use tools." }
     ]);
+  });
+});
+
+test("before_return that breaks the output schema exits 1 with empty stdout", async () => {
+  await withDir(baseManifest({ hooks: hookEntries() }), { hooks: true }, async (dir) => {
+    const result = await cli(dir, "{\"question\":\"q\"}", {
+      HOOK_SCRIPT: JSON.stringify([
+        null,
+        { ok: true, messages: null, tool: null, output: { answer: "" }, log: null, error: null }
+      ])
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /output schema validation failed/);
+  });
+});
+
+test("before_return with no output schema writes the hook value", async () => {
+  const manifest = baseManifest({ hooks: hookEntries() });
+  delete manifest.output;
+  const hookOut = { anything: true, extra: 1 };
+  await withDir(manifest, { hooks: true }, async (dir) => {
+    const result = await cli(dir, "{\"question\":\"q\"}", {
+      HOOK_SCRIPT: JSON.stringify([
+        null,
+        { ok: true, messages: null, tool: null, output: hookOut, log: null, error: null }
+      ]),
+      MANIFOLD_FAKE_STEPS: JSON.stringify([okStep(JSON.stringify({ ignored: true }))])
+    });
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, `${JSON.stringify(hookOut)}\n`);
+  });
+});
+
+test("a prompt symlink outside the manifest directory exits 2 before the model starts", async () => {
+  await withDir(baseManifest({ prompt: "./prompt.txt" }), {}, async (dir) => {
+    const hold = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-outside-"));
+    try {
+      const outside = path.join(hold, "secret.txt");
+      fs.writeFileSync(outside, "SECRET-BYTES\n");
+      fs.symlinkSync(outside, path.join(dir, "prompt.txt"));
+      const result = await cli(dir, "{\"question\":\"q\"}");
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /prompt path escapes manifest directory/);
+      assert.equal(fs.existsSync(path.join(dir, "model.log")), false);
+    } finally {
+      fs.rmSync(hold, { recursive: true, force: true });
+    }
   });
 });
 
